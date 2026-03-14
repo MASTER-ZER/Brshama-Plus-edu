@@ -3,7 +3,8 @@ import { db } from "@workspace/db";
 import {
   usersTable, coursesTable, unitsTable, lessonsTable, slidesTable,
   quizzesTable, questionsTable, quizAttemptsTable,
-  paymentRequestsTable, paymentMethodsTable, subscriptionsTable
+  paymentRequestsTable, paymentMethodsTable, subscriptionsTable,
+  discountCodesTable
 } from "@workspace/db/schema";
 import { eq, and, sql, gte, count } from "drizzle-orm";
 import { authenticate, requireAdmin, AuthRequest } from "../middlewares/authenticate.js";
@@ -552,4 +553,53 @@ router.put("/payment-methods/:methodId", async (req, res) => {
   return res.json(method);
 });
 
+// ─── Discount Codes ──────────────────────────────────────────────────────────
+
+router.get("/discount-codes", async (_req, res) => {
+  const codes = await db.select().from(discountCodesTable).orderBy(discountCodesTable.createdAt);
+  return res.json(codes.map(c => ({
+    ...c, discountPercent: parseFloat(c.discountPercent),
+  })));
+});
+
+router.post("/discount-codes", async (req, res) => {
+  const { code, name, discountPercent, maxUses, expiresAt, isActive } = req.body;
+  if (!code || !name || discountPercent === undefined)
+    return res.status(400).json({ error: "Bad Request", message: "code, name, discountPercent required" });
+
+  const existing = await db.select().from(discountCodesTable).where(eq(discountCodesTable.code, code.toUpperCase().trim()));
+  if (existing.length) return res.status(409).json({ error: "Conflict", message: "كود موجود بالفعل" });
+
+  const [created] = await db.insert(discountCodesTable).values({
+    code: code.toUpperCase().trim(),
+    name,
+    discountPercent: String(discountPercent),
+    maxUses: maxUses ? parseInt(maxUses) : null,
+    expiresAt: expiresAt ? new Date(expiresAt) : null,
+    isActive: isActive !== false,
+  }).returning();
+  return res.status(201).json({ ...created, discountPercent: parseFloat(created.discountPercent) });
+});
+
+router.put("/discount-codes/:id", async (req, res) => {
+  const id = parseInt(req.params.id);
+  const { name, discountPercent, maxUses, expiresAt, isActive } = req.body;
+  const [updated] = await db.update(discountCodesTable).set({
+    ...(name !== undefined && { name }),
+    ...(discountPercent !== undefined && { discountPercent: String(discountPercent) }),
+    ...(maxUses !== undefined && { maxUses: maxUses === null || maxUses === "" ? null : parseInt(maxUses) }),
+    ...(expiresAt !== undefined && { expiresAt: expiresAt ? new Date(expiresAt) : null }),
+    ...(isActive !== undefined && { isActive }),
+  }).where(eq(discountCodesTable.id, id)).returning();
+  if (!updated) return res.status(404).json({ error: "Not Found" });
+  return res.json({ ...updated, discountPercent: parseFloat(updated.discountPercent) });
+});
+
+router.delete("/discount-codes/:id", async (req, res) => {
+  await db.delete(discountCodesTable).where(eq(discountCodesTable.id, parseInt(req.params.id)));
+  return res.json({ success: true });
+});
+
+// ─── Student: Validate discount code ─────────────────────────────────────────
+// (public route — no admin check — only authenticate)
 export default router;

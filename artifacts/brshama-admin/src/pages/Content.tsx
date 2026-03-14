@@ -59,8 +59,173 @@ async function fetchYTInfo(url: string) {
 
 // ─── Lesson Editor ──────────────────────────────────────────────────────────────
 
+// ─── AI Quiz Parser ────────────────────────────────────────────────────────────
+
+type AiQuestion = { text: string; options: string[]; correctIndex: number };
+
+function parseAiJson(raw: string): AiQuestion[] {
+  const parsed = JSON.parse(raw);
+  if (!Array.isArray(parsed)) throw new Error("يجب أن يكون النص مصفوفة JSON");
+  return parsed.map((item: { question?: string; text?: string; options: string[]; answer?: string; correctIndex?: number }) => {
+    const text = item.question || item.text || "";
+    if (!text || !Array.isArray(item.options)) throw new Error("كل سؤال يجب أن يحتوي على question/text وoptions");
+    let correctIndex = item.correctIndex ?? 0;
+    if (item.answer !== undefined) {
+      const idx = item.options.findIndex(o => o.trim() === String(item.answer).trim());
+      correctIndex = idx >= 0 ? idx : 0;
+    }
+    return { text, options: item.options, correctIndex };
+  });
+}
+
+function AiImportTab({ lessonId, onImported }: { lessonId: number; onImported: (questions: AiQuestion[]) => void }) {
+  const [raw, setRaw] = useState("");
+  const [preview, setPreview] = useState<AiQuestion[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [editIdx, setEditIdx] = useState<number | null>(null);
+
+  const handleParse = () => {
+    setError(null);
+    try {
+      const questions = parseAiJson(raw);
+      if (questions.length === 0) throw new Error("لم يتم العثور على أسئلة");
+      setPreview(questions);
+    } catch (e: any) {
+      setError(e.message || "تنسيق JSON غير صحيح");
+    }
+  };
+
+  const removeQ = (idx: number) => setPreview(prev => prev?.filter((_, i) => i !== idx) || null);
+  const updateQ = (idx: number, field: keyof AiQuestion, value: unknown) =>
+    setPreview(prev => prev ? prev.map((q, i) => i === idx ? { ...q, [field]: value } : q) : null);
+  const updateOption = (qi: number, oi: number, val: string) =>
+    setPreview(prev => prev ? prev.map((q, i) => i === qi ? { ...q, options: q.options.map((o, j) => j === oi ? val : o) } : q) : null);
+
+  const EXAMPLE = `[
+  {"question": "ما هو أكبر كوكب في المجموعة الشمسية؟", "options": ["الأرض", "المشتري", "زحل", "نبتون"], "answer": "المشتري"},
+  {"question": "كم عدد أضلاع المثلث؟", "options": ["2", "3", "4", "5"], "answer": "3"}
+]`;
+
+  return (
+    <div className="space-y-5 max-w-4xl">
+      <div className="bg-gradient-to-br from-purple-500/10 to-blue-500/10 border border-purple-500/20 rounded-2xl p-5">
+        <h3 className="text-purple-300 font-bold flex items-center gap-2 mb-2">
+          <span className="text-lg">🤖</span> الرفع الجماعي بالذكاء الاصطناعي
+        </h3>
+        <p className="text-slate-400 text-sm leading-relaxed">
+          أنشئ الأسئلة باستخدام Gemini أو ChatGPT ثم الصق الـ JSON هنا. النظام يحولها تلقائياً لأسئلة MCQ مع إمكانية المراجعة والتعديل قبل الحفظ.
+        </p>
+      </div>
+
+      {!preview ? (
+        <>
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <label className="text-slate-400 text-sm font-bold">الصق نص JSON من ChatGPT/Gemini</label>
+              <button onClick={() => setRaw(EXAMPLE)} className="text-xs text-primary hover:text-primary/80 transition-colors">
+                ← استخدم مثال تجريبي
+              </button>
+            </div>
+            <textarea
+              value={raw}
+              onChange={e => setRaw(e.target.value)}
+              rows={12}
+              placeholder={EXAMPLE}
+              dir="ltr"
+              className="w-full bg-black/50 border border-white/10 rounded-xl p-4 text-green-300 font-mono text-xs focus:outline-none focus:border-primary/50 resize-y"
+            />
+          </div>
+
+          <div className="bg-black/40 border border-white/5 rounded-xl p-4 text-xs text-slate-500 font-mono" dir="ltr">
+            {`[{"question": "...نص السؤال", "options": ["أ", "ب", "ج", "د"], "answer": "الإجابة الصحيحة"}, ...]`}
+          </div>
+
+          {error && (
+            <div className="flex items-start gap-3 bg-red-500/10 border border-red-500/20 rounded-xl p-4">
+              <AlertCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
+              <p className="text-red-400 text-sm font-bold">{error}</p>
+            </div>
+          )}
+
+          <button onClick={handleParse} disabled={!raw.trim()}
+            className="flex items-center gap-2 bg-purple-600 hover:bg-purple-500 disabled:opacity-40 text-white px-6 py-3 rounded-xl font-bold transition-all">
+            <span className="text-lg">🧠</span> تحليل وعرض المعاينة
+          </button>
+        </>
+      ) : (
+        <>
+          <div className="flex items-center justify-between">
+            <h4 className="text-white font-bold flex items-center gap-2">
+              <CheckSquare className="w-5 h-5 text-green-400" />
+              {preview.length} أسئلة جاهزة للحفظ
+            </h4>
+            <button onClick={() => { setPreview(null); setError(null); }} className="text-slate-400 hover:text-white text-sm transition-colors">
+              ← رجوع للتعديل
+            </button>
+          </div>
+
+          <div className="space-y-4 max-h-[50vh] overflow-y-auto pr-1">
+            {preview.map((q, qi) => (
+              <div key={qi} className="bg-black/40 border border-white/5 rounded-2xl p-5 hover:border-white/10 transition-all group">
+                <div className="flex items-start justify-between gap-3 mb-4">
+                  <span className="text-primary font-bold text-sm bg-primary/15 px-3 py-1 rounded-full">سؤال {qi + 1}</span>
+                  <button onClick={() => removeQ(qi)} className="opacity-0 group-hover:opacity-100 text-red-400 hover:text-red-300 p-1 transition-all"><Trash2 className="w-4 h-4" /></button>
+                </div>
+
+                {editIdx === qi ? (
+                  <div className="space-y-3">
+                    <textarea value={q.text} onChange={e => updateQ(qi, "text", e.target.value)}
+                      className="w-full bg-black/50 border border-white/10 rounded-lg p-2.5 text-white text-sm focus:outline-none resize-none h-20" />
+                    {q.options.map((opt, oi) => (
+                      <div key={oi} className="flex items-center gap-2">
+                        <button onClick={() => updateQ(qi, "correctIndex", oi)}
+                          className={`w-6 h-6 rounded-full border-2 shrink-0 flex items-center justify-center transition-all ${q.correctIndex === oi ? "border-green-400 bg-green-400/20" : "border-white/20"}`}>
+                          {q.correctIndex === oi && <Check className="w-3 h-3 text-green-400" />}
+                        </button>
+                        <input value={opt} onChange={e => updateOption(qi, oi, e.target.value)}
+                          className="flex-1 bg-black/40 border border-white/10 rounded-lg p-2 text-white text-sm focus:outline-none" />
+                      </div>
+                    ))}
+                    <button onClick={() => setEditIdx(null)} className="text-xs text-primary hover:text-primary/80">✓ حفظ التعديلات</button>
+                  </div>
+                ) : (
+                  <div>
+                    <p className="text-slate-200 font-medium mb-3 text-sm">{q.text}</p>
+                    <div className="space-y-1.5">
+                      {q.options.map((opt, oi) => (
+                        <div key={oi} className={`flex items-center gap-2.5 p-2 rounded-lg text-sm ${q.correctIndex === oi ? "bg-green-500/10 border border-green-500/20" : "bg-white/[0.02]"}`}>
+                          <div className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${q.correctIndex === oi ? "bg-green-500/30 text-green-400" : "bg-white/5 text-slate-500"}`}>
+                            {q.correctIndex === oi ? <Check className="w-3 h-3" /> : <span className="text-xs">{oi + 1}</span>}
+                          </div>
+                          <span className={q.correctIndex === oi ? "text-green-300 font-bold" : "text-slate-400"}>{opt}</span>
+                        </div>
+                      ))}
+                    </div>
+                    <button onClick={() => setEditIdx(qi)} className="mt-2 text-xs text-slate-500 hover:text-white transition-colors flex items-center gap-1">
+                      <Edit2 className="w-3 h-3" /> تعديل
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+
+          <button
+            onClick={() => onImported(preview)}
+            className="w-full flex items-center justify-center gap-2 bg-green-600 hover:bg-green-500 text-white font-bold py-4 rounded-xl transition-all text-lg"
+          >
+            <Save className="w-5 h-5" /> حفظ {preview.length} أسئلة في الامتحان
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ─── Lesson Editor ────────────────────────────────────────────────────────────────
+
 function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => void }) {
-  const [tab, setTab] = useState<"video" | "materials" | "exam">("video");
+  const [tab, setTab] = useState<"video" | "materials" | "exam" | "ai-import">("video");
   const [detail, setDetail] = useState<LessonDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -154,10 +319,21 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
         </button>
       </div>
 
-      <div className="flex border-b border-white/5 bg-black/20">
-        {[{ id: "video", label: "الفيديو", icon: Video }, { id: "materials", label: "الملحقات", icon: ImageIcon }, { id: "exam", label: "الامتحان", icon: ClipboardList }].map(({ id, label, icon: Icon }) => (
+      <div className="flex border-b border-white/5 bg-black/20 overflow-x-auto">
+        {[
+          { id: "video", label: "الفيديو", icon: Video },
+          { id: "materials", label: "الملحقات", icon: ImageIcon },
+          { id: "exam", label: "الامتحان", icon: ClipboardList },
+          { id: "ai-import", label: "رفع AI", icon: Layers },
+        ].map(({ id, label, icon: Icon }) => (
           <button key={id} onClick={() => setTab(id as typeof tab)}
-            className={`flex items-center gap-2 px-6 py-3.5 text-sm font-bold transition-all border-b-2 ${tab === id ? "border-primary text-primary bg-primary/10" : "border-transparent text-slate-400 hover:text-white"}`}>
+            className={`flex items-center gap-2 px-5 py-3.5 text-sm font-bold transition-all border-b-2 shrink-0 ${
+              tab === id
+                ? id === "ai-import"
+                  ? "border-purple-400 text-purple-400 bg-purple-500/10"
+                  : "border-primary text-primary bg-primary/10"
+                : "border-transparent text-slate-400 hover:text-white"
+            }`}>
             <Icon className="w-4 h-4" /> {label}
           </button>
         ))}
@@ -285,6 +461,29 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
               <Plus className="w-5 h-5" /> إضافة سؤال جديد
             </button>
           </div>
+        )}
+
+        {tab === "ai-import" && (
+          <AiImportTab
+            lessonId={lessonId}
+            onImported={(newQuestions) => {
+              setQuiz(q => ({
+                ...q,
+                questions: [
+                  ...q.questions,
+                  ...newQuestions.map((nq, i) => ({
+                    text: nq.text,
+                    options: nq.options,
+                    correctIndex: nq.correctIndex,
+                    id: undefined,
+                    orderIndex: q.questions.length + i,
+                  })),
+                ],
+              }));
+              setTab("exam");
+              saveAll();
+            }}
+          />
         )}
       </div>
     </div>

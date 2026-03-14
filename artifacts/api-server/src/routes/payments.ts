@@ -2,7 +2,7 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import {
   paymentMethodsTable, paymentRequestsTable,
-  subscriptionsTable, coursesTable, unitsTable
+  subscriptionsTable, coursesTable, unitsTable, discountCodesTable
 } from "@workspace/db/schema";
 import { eq, and, sql } from "drizzle-orm";
 import { authenticate, AuthRequest } from "../middlewares/authenticate.js";
@@ -76,7 +76,7 @@ router.get("/methods", async (_req, res) => {
 
 // Create payment request — supports both course-wide and month-level (unitId)
 router.post("/request", authenticate, async (req: AuthRequest, res) => {
-  const { courseId, unitId, paymentMethodId } = req.body;
+  const { courseId, unitId, paymentMethodId, discountCode } = req.body;
   if (!courseId || !paymentMethodId) {
     return res.status(400).json({ error: "Bad Request", message: "courseId and paymentMethodId are required" });
   }
@@ -91,6 +91,17 @@ router.post("/request", authenticate, async (req: AuthRequest, res) => {
   let amount = course.price;
   let unitName: string | undefined;
   const unitIdNum = unitId ? parseInt(unitId) : null;
+
+  // Apply discount code if provided
+  if (discountCode) {
+    const [dc] = await db.select().from(discountCodesTable).where(eq(discountCodesTable.code, String(discountCode).toUpperCase().trim()));
+    if (dc && dc.isActive && (dc.maxUses === null || dc.usedCount < dc.maxUses) && (!dc.expiresAt || new Date() <= new Date(dc.expiresAt))) {
+      const discountMultiplier = 1 - parseFloat(dc.discountPercent) / 100;
+      amount = String(Math.round(parseFloat(String(amount)) * discountMultiplier));
+      // Increment usage count (non-blocking)
+      db.update(discountCodesTable).set({ usedCount: dc.usedCount + 1 }).where(eq(discountCodesTable.id, dc.id)).catch(() => {});
+    }
+  }
 
   if (unitIdNum) {
     const [unit] = await db.select().from(unitsTable).where(eq(unitsTable.id, unitIdNum));
@@ -188,6 +199,27 @@ router.post("/confirm", authenticate, upload.single("screenshot"), async (req: A
   }
 
   return res.json({ success: true, message: "Payment confirmation submitted successfully" });
+});
+
+// ── Validate discount code (student-facing) ────────────────────────────────────
+router.post("/validate-code", authenticate, async (req: AuthRequest, res) => {
+  const { code } = req.body;
+  if (!code) return res.status(400).json({ error: "Bad Request", message: "code required" });
+
+  const [dc] = await db.select().from(discountCodesTable).where(eq(discountCodesTable.code, code.toUpperCase().trim()));
+  if (!dc) return res.status(404).json({ error: "Not Found", message: "كود غير صحيح" });
+  if (!dc.isActive) return res.status(400).json({ error: "Invalid", message: "الكود غير مفعّل" });
+  if (dc.maxUses !== null && dc.usedCount >= dc.maxUses)
+    return res.status(400).json({ error: "Exhausted", message: "انتهت استخدامات الكود" });
+  if (dc.expiresAt && new Date() > new Date(dc.expiresAt))
+    return res.status(400).json({ error: "Expired", message: "انتهت صلاحية الكود" });
+
+  return res.json({
+    id: dc.id,
+    code: dc.code,
+    name: dc.name,
+    discountPercent: parseFloat(dc.discountPercent),
+  });
 });
 
 export default router;

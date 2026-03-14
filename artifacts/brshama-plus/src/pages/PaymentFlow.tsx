@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useRoute, useLocation } from "wouter";
-import { Upload, Copy, CheckCircle, Loader2, Lock, BookOpen } from "lucide-react";
+import { Upload, Copy, CheckCircle, Loader2, Lock, BookOpen, Tag, X } from "lucide-react";
 import { useGetPaymentMethods, useCreatePaymentRequest, useConfirmPayment } from "@workspace/api-client-react";
 import { useAuthHeaders } from "@/hooks/use-auth";
 import { StudentLayout } from "@/components/layout/StudentLayout";
@@ -26,6 +26,34 @@ export default function PaymentFlow() {
   const [screenshot, setScreenshot] = useState<File | null>(null);
   const [isCopied, setIsCopied] = useState(false);
 
+  // Discount code
+  const [discountCode, setDiscountCode] = useState("");
+  const [discountData, setDiscountData] = useState<{ code: string; name: string; discountPercent: number } | null>(null);
+  const [discountError, setDiscountError] = useState<string | null>(null);
+  const [discountLoading, setDiscountLoading] = useState(false);
+
+  const applyDiscount = async () => {
+    if (!discountCode.trim()) return;
+    setDiscountLoading(true);
+    setDiscountError(null);
+    try {
+      const token = localStorage.getItem("auth_token");
+      const res = await fetch("/api/payments/validate-code", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ code: discountCode.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.message || "كود الخصم غير صحيح أو منتهي");
+      setDiscountData(data);
+    } catch (e: any) {
+      setDiscountError(e?.message || "كود الخصم غير صحيح أو منتهي");
+    } finally {
+      setDiscountLoading(false);
+    }
+  };
+  const removeDiscount = () => { setDiscountData(null); setDiscountCode(""); setDiscountError(null); };
+
   const { data: methods } = useGetPaymentMethods({ ...headers });
   const requestMutation = useCreatePaymentRequest({ ...headers });
   const confirmMutation = useConfirmPayment({ ...headers });
@@ -42,7 +70,10 @@ export default function PaymentFlow() {
     if (!selectedMethodId) return;
     try {
       const res: any = await requestMutation.mutateAsync({
-        data: { courseId, unitId, paymentMethodId: selectedMethodId }
+        data: {
+          courseId, unitId, paymentMethodId: selectedMethodId,
+          discountCode: discountData?.code,
+        }
       });
       setPaymentRequestId(res.id);
       setPaymentAmount(res.amount || 0);
@@ -142,6 +173,45 @@ export default function PaymentFlow() {
                   لا توجد طرق دفع متاحة حالياً
                 </div>
               )}
+
+              {/* Discount Code */}
+              <div className="border-t border-white/5 pt-5">
+                <p className="text-white/50 text-sm mb-3 flex items-center gap-2"><Tag className="w-4 h-4" /> لديك كود خصم؟</p>
+                {discountData ? (
+                  <div className="flex items-center justify-between bg-green-500/10 border border-green-500/25 rounded-2xl px-4 py-3">
+                    <div>
+                      <p className="text-green-300 font-bold text-sm">{discountData.name}</p>
+                      <p className="text-green-400/70 text-xs mt-0.5">خصم {discountData.discountPercent}% على السعر الكلي</p>
+                    </div>
+                    <button onClick={removeDiscount} className="text-red-400/70 hover:text-red-400 p-1.5 rounded-lg transition-colors">
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex gap-2">
+                    <input
+                      value={discountCode}
+                      onChange={e => { setDiscountCode(e.target.value.toUpperCase()); setDiscountError(null); }}
+                      onKeyDown={e => e.key === "Enter" && applyDiscount()}
+                      placeholder="أدخل كود الخصم"
+                      className="flex-1 bg-black/40 border border-white/10 rounded-xl px-4 py-3 text-white placeholder:text-white/30 font-mono text-sm uppercase focus:outline-none focus:border-primary/50"
+                      dir="ltr"
+                    />
+                    <button
+                      onClick={applyDiscount}
+                      disabled={!discountCode.trim() || discountLoading}
+                      className="bg-white/10 hover:bg-white/20 disabled:opacity-40 text-white px-4 rounded-xl font-bold text-sm transition-all flex items-center gap-2"
+                    >
+                      {discountLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : "تطبيق"}
+                    </button>
+                  </div>
+                )}
+                {discountError && (
+                  <p className="text-red-400 text-xs mt-2 flex items-center gap-1.5">
+                    <X className="w-3.5 h-3.5" /> {discountError}
+                  </p>
+                )}
+              </div>
 
               <button
                 onClick={handleStep1Submit}
