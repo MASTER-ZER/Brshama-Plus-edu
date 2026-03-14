@@ -788,10 +788,6 @@ export default function Content() {
   const [addingCourse, setAddingCourse] = useState<string | null>(null);
   const [newCourse, setNewCourse] = useState({ name: "", price: "0", description: "" });
 
-  // Direct month (قسم) creation under course
-  const [addingDirectMonth, setAddingDirectMonth] = useState<number | null>(null);
-  const [directMonthName, setDirectMonthName] = useState("");
-  const [directMonthPrice, setDirectMonthPrice] = useState("0");
 
   const toggleGrade = async (gradeId: string) => {
     const next = new Set(expandedGrades);
@@ -856,18 +852,6 @@ export default function Content() {
     await apiFetch(`/admin/courses/${courseId}`, { method: "DELETE" });
     setCourses(prev => ({ ...prev, [gradeId]: (prev[gradeId] || []).filter(c => c.id !== courseId) }));
     if (expandedCourse === courseId) setExpandedCourse(null);
-  };
-
-  const createDirectMonth = async (courseId: number) => {
-    if (!directMonthName.trim()) return;
-    await apiFetch("/admin/units", {
-      method: "POST",
-      body: JSON.stringify({ courseId, parentId: null, unitType: "month", name: directMonthName.trim(), price: parseFloat(directMonthPrice) || 0, orderIndex: 0 }),
-    });
-    setAddingDirectMonth(null);
-    setDirectMonthName("");
-    setDirectMonthPrice("0");
-    await refreshCourse(courseId);
   };
 
   return (
@@ -939,29 +923,6 @@ export default function Content() {
 
                           {isCourseOpen && (
                             <div className="border-r-2 border-amber-400/20 mr-6">
-                              {/* Add قسم directly under course */}
-                              {addingDirectMonth === course.id ? (
-                                <div className="mx-2 my-1.5 bg-black/50 border border-accent/20 rounded-xl p-3 space-y-2">
-                                  <p className="text-accent text-xs font-bold">إضافة قسم جديد</p>
-                                  <input value={directMonthName} onChange={e => setDirectMonthName(e.target.value)}
-                                    placeholder="اسم القسم *" autoFocus
-                                    onKeyDown={e => e.key === "Enter" && createDirectMonth(course.id)}
-                                    className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white text-xs focus:outline-none focus:border-accent/50" />
-                                  <input type="number" value={directMonthPrice} onChange={e => setDirectMonthPrice(e.target.value)}
-                                    placeholder="السعر (0 = مجاني)"
-                                    className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white text-xs focus:outline-none focus:border-accent/50" />
-                                  <div className="flex gap-2">
-                                    <button onClick={() => createDirectMonth(course.id)} className="flex-1 bg-accent text-black font-bold py-1.5 rounded-lg text-xs">إضافة</button>
-                                    <button onClick={() => { setAddingDirectMonth(null); setDirectMonthName(""); setDirectMonthPrice("0"); }} className="flex-1 bg-white/5 text-slate-400 py-1.5 rounded-lg text-xs">إلغاء</button>
-                                  </div>
-                                </div>
-                              ) : (
-                                <button onClick={() => { setAddingDirectMonth(course.id); setDirectMonthName(""); }}
-                                  className="w-full flex items-center gap-2 px-4 py-1.5 text-xs text-accent/60 hover:text-accent hover:bg-accent/5 transition-colors">
-                                  <Plus className="w-3 h-3" /> إضافة قسم
-                                </button>
-                              )}
-
                               {/* Tree nodes */}
                               {tree.map(node => (
                                 <TreeNodeRow
