@@ -1,0 +1,371 @@
+import { Router } from "express";
+import { db } from "@workspace/db";
+import {
+  usersTable, coursesTable, unitsTable, lessonsTable, slidesTable,
+  quizzesTable, questionsTable, quizAttemptsTable,
+  paymentRequestsTable, paymentMethodsTable, subscriptionsTable
+} from "@workspace/db/schema";
+import { eq, and, sql, gte, count } from "drizzle-orm";
+import { authenticate, requireAdmin, AuthRequest } from "../middlewares/authenticate.js";
+
+const router = Router();
+router.use(authenticate, requireAdmin);
+
+const GRADES = [
+  { id: "grade4_primary", name: "الصف الرابع الابتدائي", level: "primary" },
+  { id: "grade5_primary", name: "الصف الخامس الابتدائي", level: "primary" },
+  { id: "grade6_primary", name: "الصف السادس الابتدائي", level: "primary" },
+  { id: "grade1_middle", name: "الصف الأول الإعدادي", level: "middle" },
+  { id: "grade2_middle", name: "الصف الثاني الإعدادي", level: "middle" },
+  { id: "grade3_middle", name: "الصف الثالث الإعدادي", level: "middle" },
+  { id: "grade1_high", name: "الصف الأول الثانوي", level: "high" },
+  { id: "grade2_high", name: "الصف الثاني الثانوي", level: "high" },
+  { id: "grade3_high", name: "الصف الثالث الثانوي", level: "high" },
+];
+
+router.get("/stats", async (_req, res) => {
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+  const monthAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+
+  const [totalUsers] = await db.select({ count: count() }).from(usersTable).where(eq(usersTable.role, "student"));
+  const [activeSubscribers] = await db.select({ count: count() }).from(subscriptionsTable).where(eq(subscriptionsTable.isActive, true));
+  const [pendingPayments] = await db.select({ count: count() }).from(paymentRequestsTable).where(eq(paymentRequestsTable.status, "awaiting_review"));
+
+  const approvedPayments = await db.select({ amount: paymentRequestsTable.amount, updatedAt: paymentRequestsTable.updatedAt })
+    .from(paymentRequestsTable).where(eq(paymentRequestsTable.status, "approved"));
+
+  const revenueToday = approvedPayments.filter(p => p.updatedAt >= today).reduce((a, p) => a + parseFloat(p.amount), 0);
+  const revenueWeek = approvedPayments.filter(p => p.updatedAt >= weekAgo).reduce((a, p) => a + parseFloat(p.amount), 0);
+  const revenueMonth = approvedPayments.filter(p => p.updatedAt >= monthAgo).reduce((a, p) => a + parseFloat(p.amount), 0);
+
+  return res.json({
+    revenueToday,
+    revenueWeek,
+    revenueMonth,
+    totalUsers: totalUsers.count,
+    activeSubscribers: activeSubscribers.count,
+    inactiveUsers: (totalUsers.count as number) - (activeSubscribers.count as number),
+    pendingPayments: pendingPayments.count,
+  });
+});
+
+router.get("/users", async (req: AuthRequest, res) => {
+  const { search, status } = req.query as { search?: string; status?: string };
+  let users = await db.select().from(usersTable).where(eq(usersTable.role, "student"));
+
+  if (search) {
+    const q = search.toLowerCase();
+    users = users.filter(u => u.email.includes(q) || (u.fullName || "").toLowerCase().includes(q) || (u.phone || "").includes(q));
+  }
+  if (status === "banned") users = users.filter(u => u.isBanned);
+  else if (status === "active") users = users.filter(u => !u.isBanned);
+
+  const subs = await db.select().from(subscriptionsTable);
+  const subCounts = new Map<number, number>();
+  subs.forEach(s => subCounts.set(s.userId, (subCounts.get(s.userId) || 0) + (s.isActive ? 1 : 0)));
+
+  return res.json(users.map(u => ({
+    id: u.id,
+    email: u.email,
+    fullName: u.fullName,
+    grade: u.grade,
+    phone: u.phone,
+    isBanned: u.isBanned,
+    isActive: !u.isBanned,
+    subscriptionsCount: subCounts.get(u.id) || 0,
+    createdAt: u.createdAt.toISOString(),
+  })));
+});
+
+router.post("/users/:userId/ban", async (req, res) => {
+  await db.update(usersTable).set({ isBanned: true }).where(eq(usersTable.id, parseInt(req.params.userId)));
+  return res.json({ success: true, message: "User banned" });
+});
+
+router.post("/users/:userId/unban", async (req, res) => {
+  await db.update(usersTable).set({ isBanned: false }).where(eq(usersTable.id, parseInt(req.params.userId)));
+  return res.json({ success: true, message: "User unbanned" });
+});
+
+router.get("/users/:userId/stats", async (req, res) => {
+  const userId = parseInt(req.params.userId);
+  const attempts = await db.select({
+    score: quizAttemptsTable.score,
+    completedAt: quizAttemptsTable.completedAt,
+    quizId: quizAttemptsTable.quizId,
+  }).from(quizAttemptsTable).where(eq(quizAttemptsTable.userId, userId));
+
+  const quizzes = await db.select().from(quizzesTable);
+  const lessons = await db.select().from(lessonsTable);
+  const quizMap = new Map(quizzes.map(q => [q.id, q]));
+  const lessonMap = new Map(lessons.map(l => [l.id, l]));
+
+  const avgScore = attempts.length > 0
+    ? attempts.reduce((a, at) => a + parseFloat(at.score), 0) / attempts.length
+    : 0;
+
+  return res.json({
+    userId,
+    totalQuizzes: attempts.length,
+    averageScore: Math.round(avgScore * 10) / 10,
+    quizResults: attempts.map(at => {
+      const quiz = quizMap.get(at.quizId);
+      const lesson = quiz ? lessonMap.get(quiz.lessonId) : null;
+      return {
+        quizTitle: quiz?.title || "Unknown",
+        lessonTitle: lesson?.title || "Unknown",
+        score: parseFloat(at.score),
+        completedAt: at.completedAt.toISOString(),
+      };
+    }),
+  });
+});
+
+router.get("/pending-payments", async (_req, res) => {
+  const payments = await db.select().from(paymentRequestsTable)
+    .where(eq(paymentRequestsTable.status, "awaiting_review"));
+
+  const users = await db.select().from(usersTable);
+  const courses = await db.select().from(coursesTable);
+  const methods = await db.select().from(paymentMethodsTable);
+
+  const userMap = new Map(users.map(u => [u.id, u]));
+  const courseMap = new Map(courses.map(c => [c.id, c]));
+  const methodMap = new Map(methods.map(m => [m.id, m]));
+
+  return res.json(payments.map(p => ({
+    id: p.id,
+    studentName: userMap.get(p.userId)?.fullName || userMap.get(p.userId)?.email || "Unknown",
+    studentPhone: userMap.get(p.userId)?.phone || "",
+    courseName: courseMap.get(p.courseId)?.name || "Unknown",
+    amount: parseFloat(p.amount),
+    paymentMethod: methodMap.get(p.paymentMethodId)?.name || "Unknown",
+    senderPhone: p.senderPhone || "",
+    screenshotUrl: p.screenshotUrl || "",
+    createdAt: p.createdAt.toISOString(),
+  })));
+});
+
+router.post("/payments/:paymentId/approve", async (req, res) => {
+  const paymentId = parseInt(req.params.paymentId);
+  const [payment] = await db.select().from(paymentRequestsTable).where(eq(paymentRequestsTable.id, paymentId));
+  if (!payment) return res.status(404).json({ error: "Not Found" });
+
+  await db.update(paymentRequestsTable).set({ status: "approved", updatedAt: new Date() })
+    .where(eq(paymentRequestsTable.id, paymentId));
+
+  const [existingSub] = await db.select().from(subscriptionsTable)
+    .where(and(eq(subscriptionsTable.userId, payment.userId), eq(subscriptionsTable.courseId, payment.courseId)));
+
+  if (!existingSub) {
+    await db.insert(subscriptionsTable).values({
+      userId: payment.userId,
+      courseId: payment.courseId,
+      isActive: true,
+    });
+  } else {
+    await db.update(subscriptionsTable).set({ isActive: true })
+      .where(and(eq(subscriptionsTable.userId, payment.userId), eq(subscriptionsTable.courseId, payment.courseId)));
+  }
+
+  return res.json({ success: true, message: "Payment approved and subscription activated" });
+});
+
+router.post("/payments/:paymentId/reject", async (req, res) => {
+  await db.update(paymentRequestsTable).set({ status: "rejected", updatedAt: new Date() })
+    .where(eq(paymentRequestsTable.id, parseInt(req.params.paymentId)));
+  return res.json({ success: true, message: "Payment rejected" });
+});
+
+router.get("/grades", (_req, res) => res.json(GRADES));
+
+router.get("/courses", async (_req, res) => {
+  const courses = await db.select().from(coursesTable);
+  const lessons = await db.select().from(lessonsTable);
+  const units = await db.select().from(unitsTable);
+  const unitIds = new Map(units.map(u => [u.id, u.courseId]));
+
+  return res.json(courses.map(c => ({
+    id: c.id,
+    name: c.name,
+    description: c.description,
+    price: parseFloat(c.price),
+    grade: c.grade,
+    thumbnailUrl: c.thumbnailUrl,
+    teacherName: c.teacherName,
+    lessonsCount: lessons.filter(l => unitIds.get(l.unitId) === c.id).length,
+    isSubscribed: false,
+  })));
+});
+
+router.post("/courses", async (req, res) => {
+  const { name, description, price, grade, teacherName, thumbnailUrl } = req.body;
+  const [course] = await db.insert(coursesTable).values({
+    name, description, price: String(price), grade, teacherName, thumbnailUrl,
+  }).returning();
+  return res.status(201).json({
+    id: course.id,
+    name: course.name,
+    description: course.description,
+    price: parseFloat(course.price),
+    grade: course.grade,
+    thumbnailUrl: course.thumbnailUrl,
+    teacherName: course.teacherName,
+    lessonsCount: 0,
+    isSubscribed: false,
+  });
+});
+
+router.put("/courses/:courseId", async (req, res) => {
+  const { name, description, price, grade, teacherName, thumbnailUrl } = req.body;
+  const [course] = await db.update(coursesTable)
+    .set({ name, description, price: String(price), grade, teacherName, thumbnailUrl })
+    .where(eq(coursesTable.id, parseInt(req.params.courseId)))
+    .returning();
+  return res.json({
+    id: course.id,
+    name: course.name,
+    description: course.description,
+    price: parseFloat(course.price),
+    grade: course.grade,
+    thumbnailUrl: course.thumbnailUrl,
+    teacherName: course.teacherName,
+    lessonsCount: 0,
+    isSubscribed: false,
+  });
+});
+
+router.delete("/courses/:courseId", async (req, res) => {
+  await db.delete(coursesTable).where(eq(coursesTable.id, parseInt(req.params.courseId)));
+  return res.json({ success: true, message: "Course deleted" });
+});
+
+router.post("/courses/:courseId/units", async (req, res) => {
+  const { name, orderIndex } = req.body;
+  const [unit] = await db.insert(unitsTable).values({
+    courseId: parseInt(req.params.courseId), name, orderIndex: orderIndex || 0,
+  }).returning();
+  return res.status(201).json({ id: unit.id, name: unit.name, orderIndex: unit.orderIndex, lessons: [] });
+});
+
+router.post("/units/:unitId/lessons", async (req, res) => {
+  const { title, description, orderIndex, videoUrl, videoThumbnail, videoTitle, slides } = req.body;
+  const [lesson] = await db.insert(lessonsTable).values({
+    unitId: parseInt(req.params.unitId), title, description, orderIndex: orderIndex || 0,
+    videoUrl, videoThumbnail, videoTitle,
+  }).returning();
+
+  if (slides && Array.isArray(slides)) {
+    for (const s of slides) {
+      await db.insert(slidesTable).values({
+        lessonId: lesson.id,
+        url: s.url,
+        type: s.type || "image",
+        orderIndex: s.orderIndex || 0,
+      });
+    }
+  }
+
+  return res.status(201).json({
+    id: lesson.id,
+    title: lesson.title,
+    description: lesson.description,
+    orderIndex: lesson.orderIndex,
+    hasQuiz: false,
+    videoUrl: lesson.videoUrl,
+    videoThumbnail: lesson.videoThumbnail,
+    videoTitle: lesson.videoTitle,
+  });
+});
+
+router.put("/lessons/:lessonId", async (req, res) => {
+  const { title, description, orderIndex, videoUrl, videoThumbnail, videoTitle, slides } = req.body;
+  const lessonId = parseInt(req.params.lessonId);
+
+  const [lesson] = await db.update(lessonsTable)
+    .set({ title, description, orderIndex, videoUrl, videoThumbnail, videoTitle })
+    .where(eq(lessonsTable.id, lessonId))
+    .returning();
+
+  if (slides && Array.isArray(slides)) {
+    await db.delete(slidesTable).where(eq(slidesTable.lessonId, lessonId));
+    for (const s of slides) {
+      await db.insert(slidesTable).values({
+        lessonId, url: s.url, type: s.type || "image", orderIndex: s.orderIndex || 0,
+      });
+    }
+  }
+
+  const [quiz] = await db.select().from(quizzesTable).where(eq(quizzesTable.lessonId, lessonId));
+  return res.json({
+    id: lesson.id,
+    title: lesson.title,
+    description: lesson.description,
+    orderIndex: lesson.orderIndex,
+    hasQuiz: !!quiz,
+    videoUrl: lesson.videoUrl,
+    videoThumbnail: lesson.videoThumbnail,
+    videoTitle: lesson.videoTitle,
+  });
+});
+
+router.delete("/lessons/:lessonId", async (req, res) => {
+  await db.delete(lessonsTable).where(eq(lessonsTable.id, parseInt(req.params.lessonId)));
+  return res.json({ success: true, message: "Lesson deleted" });
+});
+
+router.post("/lessons/:lessonId/quiz", async (req, res) => {
+  const lessonId = parseInt(req.params.lessonId);
+  const { title, timeLimitMinutes, questions } = req.body;
+
+  const [existing] = await db.select().from(quizzesTable).where(eq(quizzesTable.lessonId, lessonId));
+  let quiz;
+
+  if (existing) {
+    await db.delete(questionsTable).where(eq(questionsTable.quizId, existing.id));
+    [quiz] = await db.update(quizzesTable).set({ title, timeLimitMinutes })
+      .where(eq(quizzesTable.id, existing.id)).returning();
+  } else {
+    [quiz] = await db.insert(quizzesTable).values({ lessonId, title, timeLimitMinutes }).returning();
+  }
+
+  const insertedQuestions = [];
+  for (let i = 0; i < questions.length; i++) {
+    const q = questions[i];
+    const [iq] = await db.insert(questionsTable).values({
+      quizId: quiz.id, text: q.text, options: q.options, correctIndex: q.correctIndex, orderIndex: i,
+    }).returning();
+    insertedQuestions.push({ id: iq.id, text: iq.text, options: iq.options, correctIndex: iq.correctIndex });
+  }
+
+  return res.status(201).json({
+    id: quiz.id,
+    title: quiz.title,
+    timeLimitMinutes: quiz.timeLimitMinutes,
+    questions: insertedQuestions,
+  });
+});
+
+router.get("/payment-methods", async (_req, res) => {
+  const methods = await db.select().from(paymentMethodsTable);
+  return res.json(methods);
+});
+
+router.post("/payment-methods", async (req, res) => {
+  const { name, number, isActive } = req.body;
+  const [method] = await db.insert(paymentMethodsTable).values({ name, number, isActive: isActive !== false })
+    .returning();
+  return res.status(201).json(method);
+});
+
+router.put("/payment-methods/:methodId", async (req, res) => {
+  const { name, number, isActive } = req.body;
+  const [method] = await db.update(paymentMethodsTable)
+    .set({ name, number, isActive })
+    .where(eq(paymentMethodsTable.id, parseInt(req.params.methodId)))
+    .returning();
+  return res.json(method);
+});
+
+export default router;

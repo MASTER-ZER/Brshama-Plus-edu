@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "برشامة بلس"
+version = "1.0.0"
+id = "artifacts/brshama-plus"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+localPort = 18463
+name = "web"
+paths = ["/"]
+
+[services.development]
+run = "pnpm --filter @workspace/brshama-plus run dev"
+
+[services.env]
+PORT = "18463"
+BASE_PATH = "/"
+
+[services.production]
+build = ["pnpm", "--filter", "@workspace/brshama-plus", "run", "build"]
+publicDir = "artifacts/brshama-plus/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"

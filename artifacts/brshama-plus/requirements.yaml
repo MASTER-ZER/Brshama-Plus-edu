@@ -1,0 +1,23 @@
+packages:
+  "framer-motion": "For 3D Netflix-style carousel and page transitions"
+  "react-youtube": "For YouTube player integration with focus mode"
+  "recharts": "Admin dashboard analytics charts"
+  "@hookform/resolvers": "Zod validation for forms"
+  "react-hook-form": "Form state management"
+  "zod": "Schema validation"
+  "date-fns": "Date formatting for admin panels"
+  "clsx": "Class merging"
+  "tailwind-merge": "Class merging"
+
+images:
+  - path: "artifacts/brshama-plus/public/images/hero-bg.png"
+    description: "Abstract glassmorphism 3D shapes floating in a deep dark blue and purple space, fluid liquid glass, highly polished iOS style background, no text"
+    aspect_ratio: "16:9"
+  - path: "artifacts/brshama-plus/public/images/logo.png"
+    description: "A modern, glossy 3D logo for an educational platform called Brshama Plus, stylized elegant shapes, gold and deep purple, transparent background, premium aesthetic"
+    aspect_ratio: "1:1"
+
+notes:
+  - using framer-motion for Netflix 3D carousel effect
+  - using glassmorphism styling via Tailwind custom variables
+  - customFetch is assumed to pick up the token or we will pass headers directly using a helper

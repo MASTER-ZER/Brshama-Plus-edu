@@ -1,0 +1,94 @@
+import { Router } from "express";
+import { db } from "@workspace/db";
+import { paymentMethodsTable, paymentRequestsTable, subscriptionsTable, coursesTable } from "@workspace/db/schema";
+import { eq, and } from "drizzle-orm";
+import { authenticate, AuthRequest } from "../middlewares/authenticate.js";
+import multer from "multer";
+import path from "path";
+import fs from "fs";
+
+const router = Router();
+
+const uploadDir = "/tmp/uploads";
+if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
+
+const storage = multer.diskStorage({
+  destination: uploadDir,
+  filename: (_req, file, cb) => {
+    const ext = path.extname(file.originalname);
+    cb(null, `${Date.now()}-${Math.random().toString(36).slice(2)}${ext}`);
+  },
+});
+const upload = multer({ storage, limits: { fileSize: 10 * 1024 * 1024 } });
+
+router.get("/methods", async (_req, res) => {
+  const methods = await db.select().from(paymentMethodsTable).where(eq(paymentMethodsTable.isActive, true));
+  return res.json(methods);
+});
+
+router.post("/request", authenticate, async (req: AuthRequest, res) => {
+  const { courseId, paymentMethodId } = req.body;
+  if (!courseId || !paymentMethodId) {
+    return res.status(400).json({ error: "Bad Request", message: "courseId and paymentMethodId are required" });
+  }
+
+  const [course] = await db.select().from(coursesTable).where(eq(coursesTable.id, parseInt(courseId)));
+  if (!course) return res.status(404).json({ error: "Not Found", message: "Course not found" });
+
+  const [method] = await db.select().from(paymentMethodsTable).where(eq(paymentMethodsTable.id, parseInt(paymentMethodId)));
+  if (!method) return res.status(404).json({ error: "Not Found", message: "Payment method not found" });
+
+  const [existing] = await db.select().from(paymentRequestsTable)
+    .where(and(
+      eq(paymentRequestsTable.userId, req.user!.id),
+      eq(paymentRequestsTable.courseId, parseInt(courseId)),
+      eq(paymentRequestsTable.status, "pending")
+    ));
+
+  if (existing) {
+    return res.json({
+      id: existing.id,
+      paymentMethod: method,
+      amount: parseFloat(course.price),
+      courseName: course.name,
+    });
+  }
+
+  const [request] = await db.insert(paymentRequestsTable).values({
+    userId: req.user!.id,
+    courseId: parseInt(courseId),
+    paymentMethodId: parseInt(paymentMethodId),
+    amount: course.price,
+    status: "pending",
+  }).returning();
+
+  return res.status(201).json({
+    id: request.id,
+    paymentMethod: method,
+    amount: parseFloat(course.price),
+    courseName: course.name,
+  });
+});
+
+router.post("/confirm", authenticate, upload.single("screenshot"), async (req: AuthRequest, res) => {
+  const { paymentRequestId, senderPhone } = req.body;
+  if (!paymentRequestId || !senderPhone) {
+    return res.status(400).json({ error: "Bad Request", message: "paymentRequestId and senderPhone are required" });
+  }
+
+  const screenshotUrl = req.file ? `/uploads/${req.file.filename}` : null;
+  if (!screenshotUrl) {
+    return res.status(400).json({ error: "Bad Request", message: "Screenshot is required" });
+  }
+
+  await db.update(paymentRequestsTable)
+    .set({ senderPhone, screenshotUrl, status: "awaiting_review", updatedAt: new Date() })
+    .where(and(
+      eq(paymentRequestsTable.id, parseInt(paymentRequestId)),
+      eq(paymentRequestsTable.userId, req.user!.id)
+    ));
+
+  return res.json({ success: true, message: "Payment confirmation submitted successfully" });
+});
+
+export default router;
