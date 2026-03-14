@@ -49,6 +49,10 @@ export interface UserProfile {
   semester?: string | null;
   phone?: string | null;
   age?: number | null;
+  birthDate?: string | null;
+  gender?: string | null;
+  governorate?: string | null;
+  avatarUrl?: string | null;
 }
 
 export interface AuthResponse {

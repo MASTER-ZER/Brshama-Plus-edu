@@ -36,11 +36,6 @@ export function StudentLayout({ children, hideNav = false }: { children: ReactNo
 
   return (
     <div className="min-h-screen relative flex flex-col font-sans">
-      {/* Dynamic Background Image */}
-      <div 
-        className="fixed inset-0 z-[-1] bg-cover bg-center opacity-30 mix-blend-screen pointer-events-none"
-        style={{ backgroundImage: `url(${import.meta.env.BASE_URL}images/hero-bg.png)` }}
-      />
       
       {!hideNav && (
         <header className="sticky top-0 z-40 glass-panel border-b-0 border-white/10 rounded-b-3xl px-6 py-4 mx-4 mt-2 mb-6 flex items-center justify-between">
@@ -75,10 +70,16 @@ export function StudentLayout({ children, hideNav = false }: { children: ReactNo
                 <span className="text-xs text-white/50">{user?.grade?.replace("الصف", "").trim() || ""}</span>
               </div>
               <div className={cn(
-                "w-10 h-10 rounded-full border flex items-center justify-center transition-all",
-                location === "/profile" ? "bg-primary/30 border-primary text-primary" : "bg-primary/10 border-primary/30 text-primary group-hover:border-primary"
+                "w-10 h-10 rounded-full border overflow-hidden flex items-center justify-center transition-all",
+                location === "/profile" ? "border-primary ring-2 ring-primary/30" : "border-primary/30 group-hover:border-primary"
               )}>
-                <User className="w-5 h-5" />
+                {user?.avatarUrl ? (
+                  <img src={`/api${user.avatarUrl}`} alt="avatar" className="w-full h-full object-cover" />
+                ) : (
+                  <div className={cn("w-full h-full flex items-center justify-center", location === "/profile" ? "bg-primary/30 text-primary" : "bg-primary/10 text-primary")}>
+                    <User className="w-5 h-5" />
+                  </div>
+                )}
               </div>
             </Link>
             <button onClick={logout} className="p-2 text-white/40 hover:text-red-400 transition-colors rounded-full hover:bg-white/5">
