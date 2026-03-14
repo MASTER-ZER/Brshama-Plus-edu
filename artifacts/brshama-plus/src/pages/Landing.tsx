@@ -51,11 +51,7 @@ export default function Landing() {
 
   return (
     <div className="min-h-screen flex items-center justify-center relative overflow-hidden font-sans">
-      <div
-        className="absolute inset-0 z-[-2] bg-cover bg-center"
-        style={{ backgroundImage: `url(${import.meta.env.BASE_URL}images/hero-bg.png)` }}
-      />
-      <div className="absolute inset-0 z-[-1] bg-black/40 backdrop-blur-sm" />
+      <div className="absolute inset-0 z-[-1] bg-[#04061a]/30" />
 
       <div className="container mx-auto px-4 flex flex-col lg:flex-row items-center justify-center gap-12 lg:gap-24 min-h-screen py-12">
 

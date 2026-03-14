@@ -102,10 +102,8 @@
   }
 
   body {
-    @apply bg-background text-foreground font-sans antialiased;
-    background-image: radial-gradient(circle at top right, rgba(14, 165, 233, 0.15), transparent 40%),
-                      radial-gradient(circle at bottom left, rgba(124, 58, 237, 0.15), transparent 40%);
-    background-attachment: fixed;
+    @apply text-foreground font-sans antialiased;
+    background: #04061a;
   }
 
   h1, h2, h3, h4, h5, h6 {
@@ -142,6 +140,34 @@
   .preserve-3d {
     transform-style: preserve-3d;
   }
+}
+
+/* ─── Floating Educational Elements ─────────────────────── */
+.edu-float {
+  position: fixed;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0;
+  font-size: 1.6rem;
+  filter: blur(0px);
+  animation: edu-drift 20s ease-in-out infinite;
+  user-select: none;
+}
+.edu-float:nth-child(1)  { top: 8%;  left: 5%;  animation-delay: 0s;    animation-duration: 22s; font-size: 1.8rem; }
+.edu-float:nth-child(2)  { top: 18%; right: 6%; animation-delay: 3s;    animation-duration: 18s; font-size: 1.4rem; }
+.edu-float:nth-child(3)  { top: 55%; left: 3%;  animation-delay: 6s;    animation-duration: 25s; font-size: 2rem;   }
+.edu-float:nth-child(4)  { top: 75%; right: 4%; animation-delay: 9s;    animation-duration: 20s; font-size: 1.5rem; }
+.edu-float:nth-child(5)  { top: 35%; left: 92%; animation-delay: 12s;   animation-duration: 17s; font-size: 1.3rem; }
+.edu-float:nth-child(6)  { top: 90%; left: 15%; animation-delay: 2s;    animation-duration: 23s; font-size: 1.7rem; }
+.edu-float:nth-child(7)  { top: 45%; right: 2%; animation-delay: 7s;    animation-duration: 19s; font-size: 1.2rem; }
+.edu-float:nth-child(8)  { top: 12%; left: 45%; animation-delay: 15s;   animation-duration: 21s; font-size: 1.6rem; }
+
+@keyframes edu-drift {
+  0%   { opacity: 0;    transform: translateY(0px)   rotate(0deg)   scale(0.8); }
+  10%  { opacity: 0.12; }
+  50%  { opacity: 0.18; transform: translateY(-28px) rotate(8deg)   scale(1.05); }
+  90%  { opacity: 0.12; }
+  100% { opacity: 0;    transform: translateY(0px)   rotate(-4deg)  scale(0.8); }
 }
 
 /* Webkit Scrollbar */
