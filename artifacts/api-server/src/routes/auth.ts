@@ -42,7 +42,9 @@ router.post("/register", async (req, res) => {
       grade: user.grade,
       semester: user.semester,
       phone: user.phone,
-      age: user.age,
+      birthDate: user.birthDate,
+      gender: user.gender,
+      governorate: user.governorate,
     },
     token,
   });
@@ -75,7 +77,9 @@ router.post("/login", async (req, res) => {
       grade: user.grade,
       semester: user.semester,
       phone: user.phone,
-      age: user.age,
+      birthDate: user.birthDate,
+      gender: user.gender,
+      governorate: user.governorate,
     },
     token,
   });
@@ -98,7 +102,9 @@ router.get("/me", authenticate, async (req: AuthRequest, res) => {
     grade: user.grade,
     semester: user.semester,
     phone: user.phone,
-    age: user.age,
+    birthDate: user.birthDate,
+    gender: user.gender,
+    governorate: user.governorate,
   });
 });
 

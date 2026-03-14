@@ -7,13 +7,13 @@ import { authenticate, AuthRequest } from "../middlewares/authenticate.js";
 const router = Router();
 
 router.post("/onboarding", authenticate, async (req: AuthRequest, res) => {
-  const { fullName, age, grade, semester, phone } = req.body;
-  if (!fullName || !age || !grade || !semester || !phone) {
+  const { fullName, birthDate, gender, governorate, grade, semester, phone } = req.body;
+  if (!fullName || !birthDate || !gender || !governorate || !grade || !semester || !phone) {
     return res.status(400).json({ error: "Bad Request", message: "All fields are required" });
   }
 
   const [user] = await db.update(usersTable)
-    .set({ fullName, age: parseInt(age), grade, semester, phone, onboardingCompleted: true })
+    .set({ fullName, birthDate, gender, governorate, grade, semester, phone, onboardingCompleted: true })
     .where(eq(usersTable.id, req.user!.id))
     .returning();
 
@@ -27,7 +27,9 @@ router.post("/onboarding", authenticate, async (req: AuthRequest, res) => {
     grade: user.grade,
     semester: user.semester,
     phone: user.phone,
-    age: user.age,
+    birthDate: user.birthDate,
+    gender: user.gender,
+    governorate: user.governorate,
   });
 });
 
@@ -41,7 +43,9 @@ router.get("/profile", authenticate, async (req: AuthRequest, res) => {
     grade: user.grade || "",
     semester: user.semester || "",
     phone: user.phone || "",
-    age: user.age || 0,
+    birthDate: user.birthDate || "",
+    gender: user.gender || "",
+    governorate: user.governorate || "",
   });
 });
 

@@ -1,4 +1,4 @@
-import { pgTable, serial, text, integer, boolean, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, serial, text, boolean, timestamp } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
@@ -10,7 +10,9 @@ export const usersTable = pgTable("users", {
   isBanned: boolean("is_banned").notNull().default(false),
   onboardingCompleted: boolean("onboarding_completed").notNull().default(false),
   fullName: text("full_name"),
-  age: integer("age"),
+  birthDate: text("birth_date"),
+  gender: text("gender"),
+  governorate: text("governorate"),
   grade: text("grade"),
   semester: text("semester"),
   phone: text("phone"),
