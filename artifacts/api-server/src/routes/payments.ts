@@ -7,12 +7,12 @@ import multer from "multer";
 import path from "path";
 import fs from "fs";
 
-const TG_TOKEN = "8701353306:AAHr6HZ7RB5D7f56fEa2hYShKigt8u82ZZI";
-const TG_CHAT_ID = "-5297385278";
+import { TG_TOKEN, TG_CHAT_ID } from "./telegram.js";
 
 async function sendTelegramPayment(data: {
   studentName: string; studentPhone: string; courseName: string;
-  amount: number; paymentMethod: string; senderPhone: string; screenshotPath: string;
+  amount: number; paymentMethod: string; senderPhone: string;
+  screenshotPath: string; paymentId: number;
 }) {
   try {
     const caption =
@@ -25,12 +25,20 @@ async function sendTelegramPayment(data: {
       `📲 رقم المحوّل: ${data.senderPhone}\n` +
       `🕐 الوقت: ${new Date().toLocaleString("ar-EG")}`;
 
+    const inlineKeyboard = {
+      inline_keyboard: [[
+        { text: "✅ قبول وتفعيل", callback_data: `approve_${data.paymentId}` },
+        { text: "❌ رفض", callback_data: `reject_${data.paymentId}` },
+      ]],
+    };
+
     const fileBuffer = fs.readFileSync(data.screenshotPath);
     const blob = new Blob([fileBuffer], { type: "image/jpeg" });
     const formData = new FormData();
     formData.append("chat_id", TG_CHAT_ID);
     formData.append("caption", caption);
     formData.append("parse_mode", "Markdown");
+    formData.append("reply_markup", JSON.stringify(inlineKeyboard));
     formData.append("photo", blob, "screenshot.jpg");
 
     const res = await fetch(`https://api.telegram.org/bot${TG_TOKEN}/sendPhoto`, {
@@ -140,6 +148,7 @@ router.post("/confirm", authenticate, upload.single("screenshot"), async (req: A
       paymentMethod: method?.name || "غير محدد",
       senderPhone,
       screenshotPath: req.file.path,
+      paymentId: payReq.id,
     }).catch(() => {/* silent fail */});
   }
 

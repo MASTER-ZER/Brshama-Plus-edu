@@ -420,6 +420,48 @@ export default function Content() {
   const [editingUnitId, setEditingUnitId] = useState<number | null>(null);
   const [editingUnitName, setEditingUnitName] = useState("");
 
+  // Drag & Drop state
+  const dragItem = useRef<{ type: "lesson" | "unit"; id: number; fromUnitId?: number; fromCourseId?: number } | null>(null);
+  const [dragOverUnit, setDragOverUnit] = useState<number | null>(null);
+  const [dragOverCourse, setDragOverCourse] = useState<number | null>(null);
+
+  const handleLessonDragStart = (lessonId: number, unitId: number) => {
+    dragItem.current = { type: "lesson", id: lessonId, fromUnitId: unitId };
+  };
+
+  const handleUnitDragStart = (unitId: number, courseId: number) => {
+    dragItem.current = { type: "unit", id: unitId, fromCourseId: courseId };
+  };
+
+  const handleDragEnd = () => {
+    dragItem.current = null;
+    setDragOverUnit(null);
+    setDragOverCourse(null);
+  };
+
+  const handleDropOnUnit = async (targetUnitId: number, courseId: number) => {
+    const item = dragItem.current;
+    setDragOverUnit(null);
+    if (!item || item.type !== "lesson" || item.fromUnitId === targetUnitId) { dragItem.current = null; return; }
+    try {
+      await apiFetch(`/admin/lessons/${item.id}/move`, { method: "PUT", body: JSON.stringify({ unitId: targetUnitId }) });
+      await refreshCourse(courseId);
+    } catch { alert("تعذّر نقل الدرس"); }
+    dragItem.current = null;
+  };
+
+  const handleDropOnCourse = async (targetCourseId: number) => {
+    const item = dragItem.current;
+    setDragOverCourse(null);
+    if (!item || item.type !== "unit" || item.fromCourseId === targetCourseId) { dragItem.current = null; return; }
+    try {
+      await apiFetch(`/admin/units/${item.id}/move`, { method: "PUT", body: JSON.stringify({ courseId: targetCourseId }) });
+      if (item.fromCourseId) await refreshCourse(item.fromCourseId);
+      await refreshCourse(targetCourseId);
+    } catch { alert("تعذّر نقل الوحدة"); }
+    dragItem.current = null;
+  };
+
   // Create state
   const [addingCourse, setAddingCourse] = useState<string | null>(null);
   const [newCourse, setNewCourse] = useState({ name: "", teacherName: "", price: "0", description: "" });
@@ -592,8 +634,13 @@ export default function Content() {
 
                       return (
                         <div key={course.id}>
-                          {/* Course Row */}
-                          <div className="flex items-center gap-1 pr-2 group hover:bg-white/[0.03]">
+                          {/* Course Row — drop target for units */}
+                          <div
+                            className={`flex items-center gap-1 pr-2 group hover:bg-white/[0.03] transition-colors ${dragOverCourse === course.id ? "bg-amber-400/10 border-r-2 border-amber-400" : ""}`}
+                            onDragOver={e => { if (dragItem.current?.type === "unit") { e.preventDefault(); setDragOverCourse(course.id); } }}
+                            onDragLeave={() => setDragOverCourse(null)}
+                            onDrop={e => { e.preventDefault(); handleDropOnCourse(course.id); }}
+                          >
                             <button onClick={() => toggleCourse(course.id)} className="flex-1 flex items-center gap-2 px-3 py-2.5 text-right">
                               {isCourseOpen ? <FolderOpen className="w-4 h-4 text-amber-400 shrink-0" /> : <Folder className="w-4 h-4 text-amber-400/60 shrink-0" />}
                               <div className="flex-1 min-w-0">
@@ -624,9 +671,18 @@ export default function Content() {
 
                               {tree.units.map(unit => (
                                 <div key={unit.id}>
-                                  {/* Unit Row */}
-                                  <div className="flex items-center gap-1 pr-1 group hover:bg-white/[0.02]">
+                                  {/* Unit Row — draggable + drop target for lessons */}
+                                  <div
+                                    className={`flex items-center gap-1 pr-1 group hover:bg-white/[0.02] transition-colors ${dragOverUnit === unit.id ? "bg-purple-400/10 border-r-2 border-purple-400" : ""}`}
+                                    draggable
+                                    onDragStart={() => handleUnitDragStart(unit.id, course.id)}
+                                    onDragEnd={handleDragEnd}
+                                    onDragOver={e => { if (dragItem.current?.type === "lesson") { e.preventDefault(); setDragOverUnit(unit.id); } }}
+                                    onDragLeave={() => setDragOverUnit(null)}
+                                    onDrop={e => { e.preventDefault(); handleDropOnUnit(unit.id, course.id); }}
+                                  >
                                     <div className="flex-1 flex items-center gap-2 px-3 py-2">
+                                      <GripVertical className="w-3 h-3 text-slate-700 shrink-0 cursor-grab" />
                                       <Layers className="w-3.5 h-3.5 text-purple-400/70 shrink-0" />
                                       {editingUnitId === unit.id ? (
                                         <div className="flex-1 flex gap-1">
@@ -667,10 +723,14 @@ export default function Content() {
                                     {unit.lessons.map(lesson => (
                                       <div
                                         key={lesson.id}
+                                        draggable
+                                        onDragStart={e => { e.stopPropagation(); handleLessonDragStart(lesson.id, unit.id); }}
+                                        onDragEnd={handleDragEnd}
                                         className={`flex items-center gap-1 pr-1 group cursor-pointer transition-colors ${selectedLesson === lesson.id ? "bg-primary/15 border-r-2 border-primary" : "hover:bg-white/[0.03]"}`}
                                         onClick={() => setSelectedLesson(lesson.id)}
                                       >
                                         <div className="flex-1 flex items-center gap-2 px-3 py-2">
+                                          <GripVertical className="w-3 h-3 text-slate-700 cursor-grab shrink-0" />
                                           <FileText className={`w-3.5 h-3.5 shrink-0 ${selectedLesson === lesson.id ? "text-primary" : "text-slate-500"}`} />
                                           <div className="flex-1 min-w-0">
                                             <span className={`text-xs truncate block ${selectedLesson === lesson.id ? "text-white font-bold" : "text-slate-400"}`}>{lesson.title}</span>

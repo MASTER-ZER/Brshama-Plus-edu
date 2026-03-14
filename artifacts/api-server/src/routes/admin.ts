@@ -458,9 +458,27 @@ router.put("/units/:unitId", async (req, res) => {
   return res.json(unit);
 });
 
+// Move unit to different course (drag & drop)
+router.put("/units/:unitId/move", async (req, res) => {
+  const { courseId, orderIndex } = req.body;
+  await db.update(unitsTable)
+    .set({ courseId: parseInt(courseId), orderIndex: parseInt(orderIndex) || 0 })
+    .where(eq(unitsTable.id, parseInt(req.params.unitId)));
+  return res.json({ success: true });
+});
+
 // Delete unit
 router.delete("/units/:unitId", async (req, res) => {
   await db.delete(unitsTable).where(eq(unitsTable.id, parseInt(req.params.unitId)));
+  return res.json({ success: true });
+});
+
+// Move lesson to different unit (drag & drop)
+router.put("/lessons/:lessonId/move", async (req, res) => {
+  const { unitId, orderIndex } = req.body;
+  await db.update(lessonsTable)
+    .set({ unitId: parseInt(unitId), orderIndex: parseInt(orderIndex) || 0 })
+    .where(eq(lessonsTable.id, parseInt(req.params.lessonId)));
   return res.json({ success: true });
 });
 

@@ -1,12 +1,12 @@
 import { ReactNode, useEffect } from "react";
 import { Link, useLocation } from "wouter";
-import { BookOpen, LogOut, User } from "lucide-react";
+import { BookOpen, LogOut, User, ShoppingBag } from "lucide-react";
 import { useAuth, useAuthHeaders } from "@/hooks/use-auth";
 import { useGetCurrentUser } from "@workspace/api-client-react";
 import { cn } from "@/lib/utils";
 
 export function StudentLayout({ children, hideNav = false }: { children: ReactNode, hideNav?: boolean }) {
-  const [, setLocation] = useLocation();
+  const [location, setLocation] = useLocation();
   const { token, logout, setUser } = useAuth();
   const headers = useAuthHeaders();
 
@@ -51,24 +51,39 @@ export function StudentLayout({ children, hideNav = false }: { children: ReactNo
             </h1>
           </Link>
 
-          <nav className="flex items-center gap-6">
-            <Link href="/home" className="flex flex-col items-center gap-1 text-white/70 hover:text-accent transition-colors">
-              <BookOpen className="w-5 h-5" />
-              <span className="text-xs font-medium">المواد</span>
-            </Link>
-            <div className="w-px h-8 bg-white/10" />
-            <div className="flex items-center gap-3">
+          <nav className="flex items-center gap-2 sm:gap-4">
+            {[
+              { href: "/home", icon: BookOpen, label: "المواد" },
+              { href: "/subscriptions", icon: ShoppingBag, label: "اشتراكاتي" },
+            ].map(({ href, icon: Icon, label }) => (
+              <Link
+                key={href}
+                href={href}
+                className={cn(
+                  "flex flex-col items-center gap-1 transition-colors px-2",
+                  location === href ? "text-primary" : "text-white/60 hover:text-white"
+                )}
+              >
+                <Icon className="w-5 h-5" />
+                <span className="text-xs font-medium hidden sm:block">{label}</span>
+              </Link>
+            ))}
+            <div className="w-px h-8 bg-white/10 mx-1" />
+            <Link href="/profile" className="flex items-center gap-2 group">
               <div className="flex flex-col items-end hidden sm:flex">
-                <span className="text-sm font-bold text-white">{user?.fullName || "طالب"}</span>
-                <span className="text-xs text-white/50">{user?.grade || ""}</span>
+                <span className="text-sm font-bold text-white group-hover:text-primary transition-colors">{user?.fullName?.split(" ")[0] || "طالب"}</span>
+                <span className="text-xs text-white/50">{user?.grade?.replace("الصف", "").trim() || ""}</span>
               </div>
-              <div className="w-10 h-10 rounded-full bg-primary/20 border border-primary/50 flex items-center justify-center text-primary">
+              <div className={cn(
+                "w-10 h-10 rounded-full border flex items-center justify-center transition-all",
+                location === "/profile" ? "bg-primary/30 border-primary text-primary" : "bg-primary/10 border-primary/30 text-primary group-hover:border-primary"
+              )}>
                 <User className="w-5 h-5" />
               </div>
-              <button onClick={logout} className="p-2 text-white/50 hover:text-destructive transition-colors rounded-full hover:bg-white/5 ml-2">
-                <LogOut className="w-5 h-5" />
-              </button>
-            </div>
+            </Link>
+            <button onClick={logout} className="p-2 text-white/40 hover:text-red-400 transition-colors rounded-full hover:bg-white/5">
+              <LogOut className="w-4 h-4" />
+            </button>
           </nav>
         </header>
       )}

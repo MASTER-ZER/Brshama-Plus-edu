@@ -11,6 +11,8 @@ import StudentHome from "@/pages/StudentHome";
 import CourseDetail from "@/pages/CourseDetail";
 import PaymentFlow from "@/pages/PaymentFlow";
 import LessonPage from "@/pages/LessonPage";
+import StudentSubscriptions from "@/pages/StudentSubscriptions";
+import StudentProfile from "@/pages/StudentProfile";
 import AdminDashboard from "@/pages/admin/AdminDashboard";
 import AdminPayments from "@/pages/admin/AdminPayments";
 import AdminUsers from "@/pages/admin/AdminUsers";
@@ -29,6 +31,8 @@ function Router() {
       <Route path="/courses/:id" component={CourseDetail} />
       <Route path="/payment/:courseId" component={PaymentFlow} />
       <Route path="/lessons/:id" component={LessonPage} />
+      <Route path="/subscriptions" component={StudentSubscriptions} />
+      <Route path="/profile" component={StudentProfile} />
       
       <Route path="/admin" component={AdminDashboard} />
       <Route path="/admin/payments" component={AdminPayments} />

@@ -86,12 +86,16 @@ artifacts-monorepo/
 
 All routes under `/api`:
 - `/auth/*` - Register, login, logout, me
-- `/student/*` - Onboarding, profile, subscriptions
+- `/student/onboarding` - Profile setup
+- `/student/subscriptions` - Active student subscriptions
+- `/student/progress` - Quiz history, stats, enrolled courses
 - `/courses/*` - Browse courses, course detail
 - `/lessons/:id` - Lesson content (requires subscription)
 - `/quizzes/:id` - Quiz data + submission
 - `/payments/*` - Request payment, confirm with screenshot
-- `/admin/*` - All admin operations
+- `/admin/*` - All admin operations (incl. move routes)
+- `/telegram/webhook` - Telegram inline keyboard callbacks
+- `/telegram/send-stats` - Broadcast stats to group
 - `/youtube/info` - YouTube video metadata
 - `/uploads/*` - Payment screenshot files
 
