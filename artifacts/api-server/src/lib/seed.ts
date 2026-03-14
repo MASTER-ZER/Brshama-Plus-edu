@@ -5,8 +5,8 @@ import { hashPassword } from "./auth.js";
 
 export async function seedAdmin() {
   try {
-    const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "admin@brshama.com";
-    const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "admin123";
+    const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "mohamedhany0114640@gmail.com";
+    const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "Aa159357@#";
 
     const [existing] = await db
       .select({ id: usersTable.id })
