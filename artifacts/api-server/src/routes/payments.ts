@@ -7,6 +7,42 @@ import multer from "multer";
 import path from "path";
 import fs from "fs";
 
+const TG_TOKEN = "8701353306:AAHr6HZ7RB5D7f56fEa2hYShKigt8u82ZZI";
+const TG_CHAT_ID = "-5297385278";
+
+async function sendTelegramPayment(data: {
+  studentName: string; studentPhone: string; courseName: string;
+  amount: number; paymentMethod: string; senderPhone: string; screenshotPath: string;
+}) {
+  try {
+    const caption =
+      `🔔 *طلب دفع جديد!*\n\n` +
+      `👤 الطالب: ${data.studentName}\n` +
+      `📞 موبايل الطالب: ${data.studentPhone}\n` +
+      `📚 المادة: ${data.courseName}\n` +
+      `💰 المبلغ: ${data.amount} جنيه\n` +
+      `💳 طريقة الدفع: ${data.paymentMethod}\n` +
+      `📲 رقم المحوّل: ${data.senderPhone}\n` +
+      `🕐 الوقت: ${new Date().toLocaleString("ar-EG")}`;
+
+    const fileBuffer = fs.readFileSync(data.screenshotPath);
+    const blob = new Blob([fileBuffer], { type: "image/jpeg" });
+    const formData = new FormData();
+    formData.append("chat_id", TG_CHAT_ID);
+    formData.append("caption", caption);
+    formData.append("parse_mode", "Markdown");
+    formData.append("photo", blob, "screenshot.jpg");
+
+    const res = await fetch(`https://api.telegram.org/bot${TG_TOKEN}/sendPhoto`, {
+      method: "POST",
+      body: formData,
+    });
+    if (!res.ok) console.error("[TG]", await res.text());
+  } catch (e) {
+    console.error("[TG] Failed to send:", e);
+  }
+}
+
 const router = Router();
 
 const uploadDir = "/tmp/uploads";
@@ -81,12 +117,31 @@ router.post("/confirm", authenticate, upload.single("screenshot"), async (req: A
     return res.status(400).json({ error: "Bad Request", message: "Screenshot is required" });
   }
 
+  // Fetch request + course + method details for Telegram notification
+  const [payReq] = await db.select().from(paymentRequestsTable)
+    .where(eq(paymentRequestsTable.id, parseInt(paymentRequestId)));
+
   await db.update(paymentRequestsTable)
     .set({ senderPhone, screenshotUrl, status: "awaiting_review", updatedAt: new Date() })
     .where(and(
       eq(paymentRequestsTable.id, parseInt(paymentRequestId)),
       eq(paymentRequestsTable.userId, req.user!.id)
     ));
+
+  // Send Telegram notification (non-blocking)
+  if (payReq && req.file) {
+    const [course] = await db.select({ name: coursesTable.name }).from(coursesTable).where(eq(coursesTable.id, payReq.courseId));
+    const [method] = await db.select({ name: paymentMethodsTable.name }).from(paymentMethodsTable).where(eq(paymentMethodsTable.id, payReq.paymentMethodId));
+    sendTelegramPayment({
+      studentName: req.user!.fullName || req.user!.email || "غير معروف",
+      studentPhone: req.user!.phone || "غير محدد",
+      courseName: course?.name || "غير محدد",
+      amount: parseFloat(payReq.amount),
+      paymentMethod: method?.name || "غير محدد",
+      senderPhone,
+      screenshotPath: req.file.path,
+    }).catch(() => {/* silent fail */});
+  }
 
   return res.json({ success: true, message: "Payment confirmation submitted successfully" });
 });

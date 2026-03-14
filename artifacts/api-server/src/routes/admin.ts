@@ -7,6 +7,20 @@ import {
 } from "@workspace/db/schema";
 import { eq, and, sql, gte, count } from "drizzle-orm";
 import { authenticate, requireAdmin, AuthRequest } from "../middlewares/authenticate.js";
+import multer from "multer";
+import path from "path";
+import fs from "fs";
+
+const uploadDir = "/tmp/uploads";
+if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
+const slideStorage = multer.diskStorage({
+  destination: uploadDir,
+  filename: (_req, file, cb) => {
+    const ext = path.extname(file.originalname);
+    cb(null, `slide-${Date.now()}-${Math.random().toString(36).slice(2)}${ext}`);
+  },
+});
+const slideUpload = multer({ storage: slideStorage, limits: { fileSize: 20 * 1024 * 1024 } });
 
 const router = Router();
 router.use(authenticate, requireAdmin);
@@ -180,8 +194,10 @@ router.post("/payments/:paymentId/reject", async (req, res) => {
 
 router.get("/grades", (_req, res) => res.json(GRADES));
 
-router.get("/courses", async (_req, res) => {
-  const courses = await db.select().from(coursesTable);
+router.get("/courses", async (req, res) => {
+  const { grade } = req.query as { grade?: string };
+  let courses = await db.select().from(coursesTable);
+  if (grade) courses = courses.filter(c => c.grade === grade);
   const lessons = await db.select().from(lessonsTable);
   const units = await db.select().from(unitsTable);
   const unitIds = new Map(units.map(u => [u.id, u.courseId]));
@@ -345,6 +361,107 @@ router.post("/lessons/:lessonId/quiz", async (req, res) => {
     timeLimitMinutes: quiz.timeLimitMinutes,
     questions: insertedQuestions,
   });
+});
+
+// Full course tree (for admin content editor)
+router.get("/courses/:courseId/full", async (req, res) => {
+  const courseId = parseInt(req.params.courseId);
+  const [course] = await db.select().from(coursesTable).where(eq(coursesTable.id, courseId));
+  if (!course) return res.status(404).json({ error: "Not Found" });
+
+  const units = await db.select().from(unitsTable).where(eq(unitsTable.courseId, courseId));
+  const lessons = await db.select().from(lessonsTable);
+  const quizzes = await db.select().from(quizzesTable);
+  const quizMap = new Map(quizzes.map(q => [q.lessonId, q]));
+
+  return res.json({
+    id: course.id,
+    name: course.name,
+    description: course.description,
+    price: parseFloat(course.price),
+    grade: course.grade,
+    teacherName: course.teacherName,
+    thumbnailUrl: course.thumbnailUrl,
+    units: units.sort((a, b) => a.orderIndex - b.orderIndex).map(u => ({
+      id: u.id,
+      name: u.name,
+      orderIndex: u.orderIndex,
+      lessons: lessons
+        .filter(l => l.unitId === u.id)
+        .sort((a, b) => a.orderIndex - b.orderIndex)
+        .map(l => ({
+          id: l.id,
+          title: l.title,
+          description: l.description,
+          orderIndex: l.orderIndex,
+          videoUrl: l.videoUrl,
+          videoThumbnail: l.videoThumbnail,
+          videoTitle: l.videoTitle,
+          hasQuiz: !!quizMap.get(l.id),
+        })),
+    })),
+  });
+});
+
+// Get lesson full detail for editor
+router.get("/lessons/:lessonId/full", async (req, res) => {
+  const lessonId = parseInt(req.params.lessonId);
+  const [lesson] = await db.select().from(lessonsTable).where(eq(lessonsTable.id, lessonId));
+  if (!lesson) return res.status(404).json({ error: "Not Found" });
+
+  const slides = await db.select().from(slidesTable).where(eq(slidesTable.lessonId, lessonId));
+  const [quiz] = await db.select().from(quizzesTable).where(eq(quizzesTable.lessonId, lessonId));
+
+  let quizData = null;
+  if (quiz) {
+    const questions = await db.select().from(questionsTable).where(eq(questionsTable.quizId, quiz.id));
+    quizData = {
+      id: quiz.id,
+      title: quiz.title,
+      timeLimitMinutes: quiz.timeLimitMinutes,
+      questions: questions.sort((a, b) => a.orderIndex - b.orderIndex).map(q => ({
+        id: q.id,
+        text: q.text,
+        options: q.options,
+        correctIndex: q.correctIndex,
+      })),
+    };
+  }
+
+  return res.json({
+    id: lesson.id,
+    title: lesson.title,
+    description: lesson.description,
+    videoUrl: lesson.videoUrl,
+    videoThumbnail: lesson.videoThumbnail,
+    videoTitle: lesson.videoTitle,
+    slides: slides.sort((a, b) => a.orderIndex - b.orderIndex).map(s => ({
+      id: s.id,
+      url: s.url,
+      type: s.type,
+      orderIndex: s.orderIndex,
+    })),
+    quiz: quizData,
+  });
+});
+
+// Upload slide image
+router.post("/slides/upload", slideUpload.single("file"), (req, res) => {
+  if (!req.file) return res.status(400).json({ error: "No file uploaded" });
+  return res.json({ url: `/uploads/${req.file.filename}` });
+});
+
+// Update unit name
+router.put("/units/:unitId", async (req, res) => {
+  const { name } = req.body;
+  const [unit] = await db.update(unitsTable).set({ name }).where(eq(unitsTable.id, parseInt(req.params.unitId))).returning();
+  return res.json(unit);
+});
+
+// Delete unit
+router.delete("/units/:unitId", async (req, res) => {
+  await db.delete(unitsTable).where(eq(unitsTable.id, parseInt(req.params.unitId)));
+  return res.json({ success: true });
 });
 
 router.get("/payment-methods", async (_req, res) => {
