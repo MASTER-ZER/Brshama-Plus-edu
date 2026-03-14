@@ -207,22 +207,29 @@ export default function LessonPage() {
     try {
       const result = await submitQuiz.mutateAsync({ quizId: lesson.quiz.id, data: submission });
 
-      // Build per-question review
-      const perQuestion = lesson.quiz.questions.map(q => ({
-        questionId: q.id,
-        text: q.text,
-        correct: answers[q.id] === q.correctIndex,
-        timeTaken: finalTimes[q.id] ?? 30,
-        selectedIndex: answers[q.id] ?? -1,
-        correctIndex: q.correctIndex,
-        options: q.options,
-      }));
+      // Build per-question review using correctIndex from SERVER response (not exposed before submit)
+      const answerResultMap = new Map<number, { isCorrect: boolean; correctIndex: number }>(
+        (result.answers ?? []).map((a: { questionId: number; isCorrect: boolean; correctIndex: number }) => [a.questionId, a])
+      );
+
+      const perQuestion = lesson.quiz.questions.map(q => {
+        const serverAnswer = answerResultMap.get(q.id);
+        return {
+          questionId: q.id,
+          text: q.text,
+          correct: serverAnswer?.isCorrect ?? false,
+          timeTaken: finalTimes[q.id] ?? 30,
+          selectedIndex: answers[q.id] ?? -1,
+          correctIndex: serverAnswer?.correctIndex ?? -1,  // revealed only after submission
+          options: q.options,
+        };
+      });
 
       setQuizResult({
         score: result.score,
         totalQuestions: result.totalQuestions,
         correctAnswers: result.correctAnswers,
-        averageTimePerQuestion: result.averageTimePerQuestion ?? (Object.values(finalTimes).reduce((a, b) => a + b, 0) / lesson.quiz.questions.length),
+        averageTimePerQuestion: result.averageTimePerQuestion ?? (Object.values(finalTimes).reduce((a: number, b: number) => a + b, 0) / lesson.quiz.questions.length),
         comprehensionRate: result.comprehensionRate ?? result.score,
         perQuestion,
       });

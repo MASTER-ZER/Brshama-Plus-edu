@@ -20,7 +20,7 @@ router.get("/:quizId", authenticate, async (req: AuthRequest, res) => {
       id: q.id,
       text: q.text,
       options: q.options,
-      correctIndex: q.correctIndex,
+      // correctIndex intentionally omitted — sent only after submission
     })),
   });
 });
