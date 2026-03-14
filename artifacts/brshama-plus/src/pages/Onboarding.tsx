@@ -37,6 +37,7 @@ const schema = z.object({
   governorate: z.string().min(1, "يرجى اختيار المحافظة"),
   grade: z.string().min(1, "يرجى اختيار الصف الدراسي"),
   track: z.string().optional(),
+  semester: z.enum(["first", "second"]),
 });
 
 type FormData = z.infer<typeof schema>;
@@ -49,6 +50,7 @@ export default function Onboarding() {
 
   const { register, handleSubmit, control, watch, setValue, formState: { errors } } = useForm<FormData>({
     resolver: zodResolver(schema),
+    defaultValues: { semester: "first" },
   });
 
   const watchedGrade = watch("grade");
@@ -69,7 +71,8 @@ export default function Onboarding() {
           gender: data.gender,
           governorate: data.governorate,
           grade: fullGrade,
-          birthDate: "",
+          semester: data.semester,
+          birthDate: "", // kept for backward compat
         }
       });
       setLocation("/home");
@@ -80,7 +83,11 @@ export default function Onboarding() {
 
   return (
     <div className="min-h-screen flex items-center justify-center relative overflow-hidden font-sans py-12">
-      <div className="absolute inset-0 z-[-1] bg-[#04061a]" />
+      <div
+        className="absolute inset-0 z-[-2] bg-cover bg-center"
+        style={{ backgroundImage: `url(${import.meta.env.BASE_URL}images/hero-bg.png)` }}
+      />
+      <div className="absolute inset-0 z-[-1] bg-black/60 backdrop-blur-md" />
 
       <motion.div
         initial={{ opacity: 0, scale: 0.95 }}
@@ -245,6 +252,24 @@ export default function Onboarding() {
                   </motion.div>
                 )}
               </AnimatePresence>
+
+              {/* Semester */}
+              <div>
+                <label className="block text-white/80 text-sm font-bold mb-2">الفصل الدراسي الحالي</label>
+                <div className="flex gap-3 bg-black/20 p-1.5 rounded-xl border border-white/5">
+                  {[
+                    { value: "first", label: "الترم الأول" },
+                    { value: "second", label: "الترم الثاني" },
+                  ].map(({ value, label }) => (
+                    <label key={value} className="flex-1 cursor-pointer">
+                      <input type="radio" value={value} className="peer sr-only" {...register("semester")} />
+                      <div className="text-center py-3 rounded-lg text-white/60 peer-checked:bg-primary/30 peer-checked:text-white peer-checked:font-bold transition-all border border-transparent peer-checked:border-primary/40">
+                        {label}
+                      </div>
+                    </label>
+                  ))}
+                </div>
+              </div>
 
               <button
                 type="submit"

@@ -3,7 +3,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider } from "@/hooks/use-auth";
-import StarBackground from "@/components/StarBackground";
 
 // Pages
 import Landing from "@/pages/Landing";
@@ -49,22 +48,14 @@ function Router() {
   );
 }
 
-const EDU_SYMBOLS = ["📐", "∑", "π", "⚗️", "🔭", "∞", "⚛️", "📚"];
-
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <AuthProvider>
-          <StarBackground />
-          {EDU_SYMBOLS.map((sym, i) => (
-            <span key={i} className="edu-float">{sym}</span>
-          ))}
-          <div style={{ position: "relative", zIndex: 2 }}>
-            <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
-              <Router />
-            </WouterRouter>
-          </div>
+          <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
+            <Router />
+          </WouterRouter>
         </AuthProvider>
         <Toaster />
       </TooltipProvider>

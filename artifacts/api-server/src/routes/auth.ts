@@ -4,20 +4,8 @@ import { usersTable } from "@workspace/db/schema";
 import { eq, or } from "drizzle-orm";
 import { hashPassword, verifyPassword, generateToken } from "../lib/auth.js";
 import { authenticate, AuthRequest } from "../middlewares/authenticate.js";
-import multer from "multer";
-import path from "path";
-import fs from "fs";
 
 const router = Router();
-
-// Avatar upload setup
-const avatarDir = "/tmp/uploads/avatars";
-if (!fs.existsSync(avatarDir)) fs.mkdirSync(avatarDir, { recursive: true });
-const avatarStorage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, avatarDir),
-  filename: (_req, file, cb) => cb(null, `avatar_${Date.now()}${path.extname(file.originalname)}`),
-});
-const avatarUpload = multer({ storage: avatarStorage, limits: { fileSize: 5 * 1024 * 1024 } });
 
 // ─── Google OAuth ──────────────────────────────────────────────────────────────
 
@@ -195,36 +183,7 @@ function formatUser(user: typeof usersTable.$inferSelect) {
     birthDate: user.birthDate,
     gender: user.gender,
     governorate: user.governorate,
-    avatarUrl: user.avatarUrl,
   };
 }
-
-// ─── Update profile (name, phone, governorate, gender, birthDate — NOT grade/semester) ──
-router.put("/profile", authenticate, async (req: AuthRequest, res) => {
-  const { fullName, phone, governorate, gender, birthDate } = req.body;
-  const updates: Record<string, unknown> = {};
-  if (fullName !== undefined) updates.fullName = fullName?.trim() || null;
-  if (phone !== undefined) updates.phone = phone?.trim() || null;
-  if (governorate !== undefined) updates.governorate = governorate || null;
-  if (gender !== undefined) updates.gender = gender || null;
-  if (birthDate !== undefined) updates.birthDate = birthDate || null;
-  if (Object.keys(updates).length === 0) return res.status(400).json({ error: "لا توجد بيانات للتحديث" });
-  const [updated] = await db.update(usersTable).set(updates).where(eq(usersTable.id, req.user!.id)).returning();
-  return res.json(formatUser(updated));
-});
-
-// ─── Upload / update avatar ──────────────────────────────────────────────────
-router.post("/avatar", authenticate, avatarUpload.single("avatar"), async (req: AuthRequest, res) => {
-  if (!req.file) return res.status(400).json({ error: "لم يتم رفع الصورة" });
-  const avatarUrl = `/uploads/avatars/${req.file.filename}`;
-  const [updated] = await db.update(usersTable).set({ avatarUrl }).where(eq(usersTable.id, req.user!.id)).returning();
-  return res.json({ avatarUrl: formatUser(updated).avatarUrl });
-});
-
-// ─── Remove avatar ───────────────────────────────────────────────────────────
-router.delete("/avatar", authenticate, async (req: AuthRequest, res) => {
-  await db.update(usersTable).set({ avatarUrl: null }).where(eq(usersTable.id, req.user!.id));
-  return res.json({ success: true });
-});
 
 export default router;
