@@ -227,7 +227,12 @@ router.get("/courses", async (req, res) => {
 router.post("/courses", async (req, res) => {
   const { name, description, price, grade, teacherName, thumbnailUrl } = req.body;
   const [course] = await db.insert(coursesTable).values({
-    name, description, price: String(price), grade, teacherName, thumbnailUrl,
+    name,
+    description: description || "",
+    price: String(price ?? 0),
+    grade,
+    teacherName: teacherName || null,
+    thumbnailUrl: thumbnailUrl || null,
   }).returning();
   return res.status(201).json({
     id: course.id,

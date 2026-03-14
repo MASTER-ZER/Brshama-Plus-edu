@@ -594,7 +594,7 @@ export default function Content() {
 
   // Create course modal state
   const [showCourseModal, setShowCourseModal] = useState(false);
-  const [courseForm, setCourseForm] = useState({ name: "", grade: GRADES[0].id, teacherName: "", price: "0" });
+  const [courseForm, setCourseForm] = useState({ name: "", grade: GRADES[0].id, price: "0" });
   const [savingCourse, setSavingCourse] = useState(false);
 
   // Create month modal state
@@ -650,11 +650,11 @@ export default function Content() {
     try {
       const c = await apiFetch("/admin/courses", {
         method: "POST",
-        body: JSON.stringify({ ...courseForm, price: parseFloat(courseForm.price) || 0 }),
+        body: JSON.stringify({ name: courseForm.name, grade: courseForm.grade, price: parseFloat(courseForm.price) || 0 }),
       });
       setCourses(prev => [...prev, c]);
       setShowCourseModal(false);
-      setCourseForm({ name: "", grade: GRADES[0].id, teacherName: "", price: "0" });
+      setCourseForm({ name: "", grade: GRADES[0].id, price: "0" });
     } finally { setSavingCourse(false); }
   };
 
@@ -951,17 +951,10 @@ export default function Content() {
                   {GRADES.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
                 </select>
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-slate-400 text-sm mb-1.5 block">اسم المدرس</label>
-                  <input value={courseForm.teacherName} onChange={e => setCourseForm(f => ({ ...f, teacherName: e.target.value }))}
-                    className="w-full bg-black/50 border border-white/10 rounded-xl p-3 text-white text-sm focus:outline-none focus:border-primary/50" placeholder="أ. محمد أحمد" />
-                </div>
-                <div>
-                  <label className="text-slate-400 text-sm mb-1.5 block">السعر (جنيه)</label>
-                  <input type="number" value={courseForm.price} onChange={e => setCourseForm(f => ({ ...f, price: e.target.value }))}
-                    className="w-full bg-black/50 border border-white/10 rounded-xl p-3 text-white text-sm focus:outline-none focus:border-primary/50" min={0} />
-                </div>
+              <div>
+                <label className="text-slate-400 text-sm mb-1.5 block">السعر (جنيه)</label>
+                <input type="number" value={courseForm.price} onChange={e => setCourseForm(f => ({ ...f, price: e.target.value }))}
+                  className="w-full bg-black/50 border border-white/10 rounded-xl p-3 text-white text-sm focus:outline-none focus:border-primary/50" min={0} />
               </div>
             </div>
             <div className="flex gap-3 mt-6">
