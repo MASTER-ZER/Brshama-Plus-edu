@@ -5,7 +5,8 @@ import {
   Video, Image as ImageIcon, ClipboardList, Trash2, Save,
   GraduationCap, FolderOpen, Folder, Edit2, Check, X,
   Upload, RefreshCw, Clock, CheckSquare, Loader2, Play,
-  AlertCircle, GripVertical
+  AlertCircle, GripVertical, Calendar, Package, DollarSign,
+  Eye, EyeOff, ChevronRight
 } from "lucide-react";
 
 const GRADES = [
@@ -20,7 +21,7 @@ const GRADES = [
   { id: "grade3_high", name: "الصف الثالث الثانوي" },
 ];
 
-type SlideItem = { id?: number; url: string; type: string; orderIndex: number; _local?: boolean };
+type SlideItem = { id?: number; url: string; type: string; orderIndex: number };
 type Question = { id?: number; text: string; options: string[]; correctIndex: number };
 type LessonDetail = {
   id: number; title: string; description?: string;
@@ -29,31 +30,34 @@ type LessonDetail = {
   quiz?: { id?: number; title: string; timeLimitMinutes: number; questions: Question[] } | null;
 };
 type LessonBrief = { id: number; title: string; hasQuiz: boolean; videoUrl?: string };
-type Unit = { id: number; name: string; orderIndex: number; lessons: LessonBrief[] };
-type Course = { id: number; name: string; grade: string; teacherName?: string; price: number; thumbnailUrl?: string };
-
-function apiHeaders() {
-  const t = localStorage.getItem("admin_token");
-  return { "Content-Type": "application/json", ...(t ? { Authorization: `Bearer ${t}` } : {}) };
-}
+type TreeNode = {
+  id: number; name: string; orderIndex: number;
+  unitType: string; semester?: number;
+  price: number; isVisible: boolean;
+  children: TreeNode[];
+  lessons: LessonBrief[];
+};
+type Course = { id: number; name: string; grade: string; teacherName?: string; price: number };
 
 async function apiFetch(path: string, opts: RequestInit = {}) {
   const t = localStorage.getItem("admin_token");
-  const headers: Record<string, string> = { ...(opts.body && !(opts.body instanceof FormData) ? { "Content-Type": "application/json" } : {}), ...(t ? { Authorization: `Bearer ${t}` } : {}) };
-  const res = await fetch(`/api${path}`, { ...opts, headers: { ...headers, ...(opts.headers as Record<string, string> || {}) } });
+  const headers: Record<string, string> = {
+    ...(opts.body && !(opts.body instanceof FormData) ? { "Content-Type": "application/json" } : {}),
+    ...(t ? { Authorization: `Bearer ${t}` } : {}),
+    ...((opts.headers as Record<string, string>) || {}),
+  };
+  const res = await fetch(`/api${path}`, { ...opts, headers });
   if (!res.ok) throw new Error(await res.text());
   return res.json();
 }
 
-// YouTube thumbnail auto-fetch
 async function fetchYTInfo(url: string) {
   const match = url.match(/(?:v=|\/)([0-9A-Za-z_-]{11})/);
   if (!match) return null;
-  const id = match[1];
-  return { thumbnail: `https://img.youtube.com/vi/${id}/hqdefault.jpg`, title: "", id };
+  return { thumbnail: `https://img.youtube.com/vi/${match[1]}/hqdefault.jpg`, id: match[1] };
 }
 
-// ─── Lesson Editor ─────────────────────────────────────────────────────────
+// ─── Lesson Editor ──────────────────────────────────────────────────────────────
 
 function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => void }) {
   const [tab, setTab] = useState<"video" | "materials" | "exam">("video");
@@ -102,13 +106,12 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
         });
         const { url } = await r.json();
         setSlides(prev => [...prev, { url, type: "image", orderIndex: prev.length }]);
-      } catch { /* skip failed */ }
+      } catch { }
     }
     setUploading(false);
   };
 
   const removeSlide = (idx: number) => setSlides(prev => prev.filter((_, i) => i !== idx).map((s, i) => ({ ...s, orderIndex: i })));
-
   const addQuestion = () => setQuiz(q => ({ ...q, questions: [...q.questions, { text: "", options: ["", "", "", ""], correctIndex: 0 }] }));
   const removeQuestion = (i: number) => setQuiz(q => ({ ...q, questions: q.questions.filter((_, idx) => idx !== i) }));
   const updateQuestion = (i: number, field: keyof Question, value: unknown) =>
@@ -119,32 +122,18 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
   const saveAll = async () => {
     setSaving(true);
     try {
-      // Save lesson
       await apiFetch(`/admin/lessons/${lessonId}`, {
         method: "PUT",
-        body: JSON.stringify({
-          title,
-          videoUrl: ytUrl || null,
-          videoThumbnail: detail?.videoThumbnail || null,
-          videoTitle: detail?.videoTitle || null,
-          slides: slides.map((s, i) => ({ url: s.url, type: s.type || "image", orderIndex: i })),
-        }),
+        body: JSON.stringify({ title, videoUrl: ytUrl || null, videoThumbnail: detail?.videoThumbnail || null, videoTitle: detail?.videoTitle || null, slides: slides.map((s, i) => ({ url: s.url, type: s.type || "image", orderIndex: i })) }),
       });
-      // Save quiz if has questions
       if (quiz.questions.length > 0) {
         await apiFetch(`/admin/lessons/${lessonId}/quiz`, {
           method: "POST",
-          body: JSON.stringify({
-            title: quiz.title || title,
-            timeLimitMinutes: quiz.timeLimitMinutes,
-            questions: quiz.questions.filter(q => q.text),
-          }),
+          body: JSON.stringify({ title: quiz.title || title, timeLimitMinutes: quiz.timeLimitMinutes, questions: quiz.questions.filter(q => q.text) }),
         });
       }
       onSaved();
-    } finally {
-      setSaving(false);
-    }
+    } finally { setSaving(false); }
   };
 
   if (loading) return (
@@ -157,123 +146,66 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
 
   return (
     <div className="flex-1 flex flex-col bg-[#0a0a12] border-r border-white/5 overflow-hidden">
-      {/* Header */}
       <div className="p-4 border-b border-white/5 flex items-center justify-between gap-3 bg-black/30">
-        <input
-          value={title}
-          onChange={e => setTitle(e.target.value)}
-          className="flex-1 bg-transparent text-white font-bold text-lg border-b border-white/10 focus:border-primary outline-none pb-1"
-          placeholder="عنوان الدرس"
-        />
-        <button
-          onClick={saveAll}
-          disabled={saving}
-          className="bg-primary hover:bg-primary/90 disabled:opacity-60 text-white px-5 py-2 rounded-xl font-bold text-sm flex items-center gap-2 shrink-0"
-        >
-          {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-          حفظ الكل
+        <input value={title} onChange={e => setTitle(e.target.value)}
+          className="flex-1 bg-transparent text-white font-bold text-lg border-b border-white/10 focus:border-primary outline-none pb-1" placeholder="عنوان الدرس" />
+        <button onClick={saveAll} disabled={saving} className="bg-primary hover:bg-primary/90 disabled:opacity-60 text-white px-5 py-2 rounded-xl font-bold text-sm flex items-center gap-2 shrink-0">
+          {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} حفظ الكل
         </button>
       </div>
 
-      {/* Tabs */}
       <div className="flex border-b border-white/5 bg-black/20">
-        {[
-          { id: "video", label: "الفيديو", icon: Video },
-          { id: "materials", label: "الملحقات", icon: ImageIcon },
-          { id: "exam", label: "الامتحان", icon: ClipboardList },
-        ].map(({ id, label, icon: Icon }) => (
-          <button
-            key={id}
-            onClick={() => setTab(id as typeof tab)}
-            className={`flex items-center gap-2 px-6 py-3.5 text-sm font-bold transition-all border-b-2 ${tab === id ? "border-primary text-primary bg-primary/10" : "border-transparent text-slate-400 hover:text-white"}`}
-          >
+        {[{ id: "video", label: "الفيديو", icon: Video }, { id: "materials", label: "الملحقات", icon: ImageIcon }, { id: "exam", label: "الامتحان", icon: ClipboardList }].map(({ id, label, icon: Icon }) => (
+          <button key={id} onClick={() => setTab(id as typeof tab)}
+            className={`flex items-center gap-2 px-6 py-3.5 text-sm font-bold transition-all border-b-2 ${tab === id ? "border-primary text-primary bg-primary/10" : "border-transparent text-slate-400 hover:text-white"}`}>
             <Icon className="w-4 h-4" /> {label}
           </button>
         ))}
       </div>
 
-      {/* Tab Content */}
       <div className="flex-1 overflow-y-auto p-6">
-
-        {/* VIDEO TAB */}
         {tab === "video" && (
           <div className="space-y-6 max-w-2xl">
             <div>
               <label className="text-slate-400 text-sm font-bold mb-2 block">رابط يوتيوب</label>
               <div className="flex gap-2">
-                <input
-                  type="url"
-                  placeholder="https://www.youtube.com/watch?v=..."
-                  value={ytUrl}
-                  onChange={e => setYtUrl(e.target.value)}
-                  className="flex-1 bg-black/40 border border-white/10 rounded-xl p-3 text-white placeholder:text-slate-600 focus:outline-none focus:border-primary/50 text-sm"
-                  dir="ltr"
-                />
-                <button
-                  onClick={fetchYT}
-                  disabled={ytFetching || !ytUrl}
-                  className="bg-primary/20 text-primary hover:bg-primary hover:text-white disabled:opacity-40 px-4 rounded-xl transition-all flex items-center gap-2 text-sm font-bold"
-                >
-                  {ytFetching ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-                  جلب تلقائي
+                <input type="url" placeholder="https://www.youtube.com/watch?v=..." value={ytUrl} onChange={e => setYtUrl(e.target.value)}
+                  className="flex-1 bg-black/40 border border-white/10 rounded-xl p-3 text-white placeholder:text-slate-600 focus:outline-none focus:border-primary/50 text-sm" dir="ltr" />
+                <button onClick={fetchYT} disabled={ytFetching || !ytUrl}
+                  className="bg-primary/20 text-primary hover:bg-primary hover:text-white disabled:opacity-40 px-4 rounded-xl transition-all flex items-center gap-2 text-sm font-bold">
+                  {ytFetching ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />} جلب تلقائي
                 </button>
               </div>
             </div>
-
             {ytId && (
               <div className="relative rounded-2xl overflow-hidden bg-black aspect-video shadow-2xl border border-white/10">
-                <img
-                  src={`https://img.youtube.com/vi/${ytId}/hqdefault.jpg`}
-                  alt="thumbnail"
-                  className="w-full h-full object-cover"
-                />
+                <img src={`https://img.youtube.com/vi/${ytId}/hqdefault.jpg`} alt="thumbnail" className="w-full h-full object-cover" />
                 <div className="absolute inset-0 flex items-center justify-center bg-black/40">
                   <div className="w-16 h-16 rounded-full bg-red-600/90 flex items-center justify-center shadow-2xl">
                     <Play className="w-7 h-7 text-white fill-white mr-[-2px]" />
                   </div>
                 </div>
-                <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black p-4">
-                  <span className="text-white text-xs font-mono bg-black/50 px-2 py-1 rounded">{ytId}</span>
-                </div>
               </div>
             )}
-
             <div>
               <label className="text-slate-400 text-sm font-bold mb-2 block">عنوان الفيديو (اختياري)</label>
-              <input
-                value={detail?.videoTitle || ""}
-                onChange={e => setDetail(d => d ? { ...d, videoTitle: e.target.value } : d)}
-                className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-white placeholder:text-slate-600 focus:outline-none focus:border-primary/50 text-sm"
-                placeholder="عنوان الفيديو..."
-              />
+              <input value={detail?.videoTitle || ""} onChange={e => setDetail(d => d ? { ...d, videoTitle: e.target.value } : d)}
+                className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-white placeholder:text-slate-600 focus:outline-none focus:border-primary/50 text-sm" placeholder="عنوان الفيديو..." />
             </div>
           </div>
         )}
 
-        {/* MATERIALS TAB */}
         {tab === "materials" && (
           <div className="space-y-6">
-            {/* Drop zone */}
-            <div
-              onDragOver={e => { e.preventDefault(); }}
-              onDrop={e => { e.preventDefault(); handleSlideUpload(e.dataTransfer.files); }}
+            <div onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); handleSlideUpload(e.dataTransfer.files); }}
               onClick={() => fileInputRef.current?.click()}
-              className="border-2 border-dashed border-white/10 hover:border-primary/50 rounded-2xl p-10 text-center cursor-pointer transition-colors group"
-            >
+              className="border-2 border-dashed border-white/10 hover:border-primary/50 rounded-2xl p-10 text-center cursor-pointer transition-colors group">
               <Upload className="w-10 h-10 text-slate-500 group-hover:text-primary mx-auto mb-3 transition-colors" />
               <p className="text-slate-400 font-bold mb-1">اسحب الصور هنا أو اضغط للاختيار</p>
-              <p className="text-slate-600 text-sm">PNG, JPG, JPEG — حتى 20 ميجا للصورة</p>
+              <p className="text-slate-600 text-sm">PNG, JPG — حتى 20 ميجا للصورة</p>
               <input ref={fileInputRef} type="file" multiple accept="image/*" className="hidden" onChange={e => handleSlideUpload(e.target.files)} />
             </div>
-
-            {uploading && (
-              <div className="flex items-center gap-3 text-primary text-sm bg-primary/10 rounded-xl p-4">
-                <Loader2 className="w-5 h-5 animate-spin" />
-                جاري رفع الصور...
-              </div>
-            )}
-
-            {/* Slides grid */}
+            {uploading && <div className="flex items-center gap-3 text-primary text-sm bg-primary/10 rounded-xl p-4"><Loader2 className="w-5 h-5 animate-spin" /> جاري رفع الصور...</div>}
             {slides.length > 0 && (
               <div>
                 <div className="flex items-center justify-between mb-3">
@@ -282,120 +214,74 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
                 </div>
                 <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
                   {slides.map((s, i) => (
-                    <div
-                      key={i}
-                      draggable
-                      onDragStart={() => { dragOver.current = i; }}
-                      onDragOver={e => { e.preventDefault(); }}
+                    <div key={i} draggable onDragStart={() => { dragOver.current = i; }}
+                      onDragOver={e => e.preventDefault()}
                       onDrop={() => {
                         if (dragOver.current === null || dragOver.current === i) return;
-                        const newSlides = [...slides];
-                        const [moved] = newSlides.splice(dragOver.current, 1);
-                        newSlides.splice(i, 0, moved);
-                        setSlides(newSlides.map((sl, idx) => ({ ...sl, orderIndex: idx })));
-                        dragOver.current = null;
+                        const newSlides = [...slides]; const [moved] = newSlides.splice(dragOver.current, 1);
+                        newSlides.splice(i, 0, moved); setSlides(newSlides.map((sl, idx) => ({ ...sl, orderIndex: idx }))); dragOver.current = null;
                       }}
-                      className="relative group aspect-square bg-black/40 rounded-xl overflow-hidden border border-white/5 hover:border-white/20 cursor-grab active:cursor-grabbing"
-                    >
+                      className="relative group aspect-square bg-black/40 rounded-xl overflow-hidden border border-white/5 hover:border-white/20 cursor-grab">
                       <img src={s.url} alt={`slide ${i + 1}`} className="w-full h-full object-cover" />
                       <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
                         <span className="text-white text-xs font-bold bg-black/50 px-2 py-1 rounded">{i + 1}</span>
-                        <button onClick={() => removeSlide(i)} className="bg-red-500/80 text-white p-1.5 rounded-lg hover:bg-red-500">
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                      <div className="absolute top-1 right-1 text-white opacity-50 group-hover:opacity-100">
-                        <GripVertical className="w-4 h-4" />
+                        <button onClick={() => removeSlide(i)} className="bg-red-500/80 text-white p-1.5 rounded-lg hover:bg-red-500"><Trash2 className="w-4 h-4" /></button>
                       </div>
                     </div>
                   ))}
                 </div>
               </div>
             )}
-
             <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl p-4 flex items-start gap-3">
               <AlertCircle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
               <div>
                 <p className="text-amber-400 font-bold text-sm">الحماية بالعلامة المائية (Watermark)</p>
-                <p className="text-amber-400/70 text-xs mt-1">جميع الصور تظهر عليها بيانات الطالب (الاسم + رقم الموبايل) بشكل شفاف متحرك تلقائياً لمنع التسريب.</p>
+                <p className="text-amber-400/70 text-xs mt-1">جميع الصور تظهر عليها بيانات الطالب بشكل شفاف لمنع التسريب.</p>
               </div>
             </div>
           </div>
         )}
 
-        {/* EXAM TAB */}
         {tab === "exam" && (
           <div className="space-y-6 max-w-3xl">
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <label className="text-slate-400 text-sm font-bold mb-2 block">عنوان الامتحان</label>
-                <input
-                  value={quiz.title}
-                  onChange={e => setQuiz(q => ({ ...q, title: e.target.value }))}
-                  className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-white placeholder:text-slate-600 focus:outline-none focus:border-primary/50 text-sm"
-                  placeholder="اسم الاختبار..."
-                />
+                <input value={quiz.title} onChange={e => setQuiz(q => ({ ...q, title: e.target.value }))}
+                  className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-white placeholder:text-slate-600 focus:outline-none focus:border-primary/50 text-sm" placeholder="اسم الاختبار..." />
               </div>
               <div>
-                <label className="text-slate-400 text-sm font-bold mb-2 block flex items-center gap-2">
-                  <Clock className="w-4 h-4" /> الوقت المحدد (بالدقائق)
-                </label>
-                <input
-                  type="number"
-                  value={quiz.timeLimitMinutes}
-                  onChange={e => setQuiz(q => ({ ...q, timeLimitMinutes: +e.target.value }))}
-                  className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-white focus:outline-none focus:border-primary/50 text-sm"
-                  min={1}
-                />
+                <label className="text-slate-400 text-sm font-bold mb-2 flex items-center gap-2 block"><Clock className="w-4 h-4" /> الوقت (بالدقائق)</label>
+                <input type="number" value={quiz.timeLimitMinutes} onChange={e => setQuiz(q => ({ ...q, timeLimitMinutes: +e.target.value }))}
+                  className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-white focus:outline-none focus:border-primary/50 text-sm" min={1} />
               </div>
             </div>
-
-            {/* Questions */}
             <div className="space-y-4">
               {quiz.questions.map((q, qi) => (
                 <div key={qi} className="bg-black/40 border border-white/5 rounded-2xl p-5">
                   <div className="flex items-start justify-between mb-4">
                     <span className="text-primary font-bold text-sm bg-primary/15 px-3 py-1 rounded-full">سؤال {qi + 1}</span>
-                    <button onClick={() => removeQuestion(qi)} className="text-red-400 hover:text-red-300 p-1">
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    <button onClick={() => removeQuestion(qi)} className="text-red-400 hover:text-red-300 p-1"><Trash2 className="w-4 h-4" /></button>
                   </div>
-                  <textarea
-                    value={q.text}
-                    onChange={e => updateQuestion(qi, "text", e.target.value)}
-                    className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-white placeholder:text-slate-600 focus:outline-none focus:border-primary/50 text-sm mb-4 resize-none h-20"
-                    placeholder="نص السؤال..."
-                  />
+                  <textarea value={q.text} onChange={e => updateQuestion(qi, "text", e.target.value)}
+                    className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-white placeholder:text-slate-600 focus:outline-none focus:border-primary/50 text-sm mb-4 resize-none h-20" placeholder="نص السؤال..." />
                   <div className="space-y-2">
                     {q.options.map((opt, oi) => (
                       <div key={oi} className="flex items-center gap-3">
-                        <button
-                          onClick={() => updateQuestion(qi, "correctIndex", oi)}
-                          className={`w-6 h-6 rounded-full border-2 flex items-center justify-center shrink-0 transition-all ${q.correctIndex === oi ? "border-green-400 bg-green-400/20" : "border-white/20 hover:border-white/50"}`}
-                        >
+                        <button onClick={() => updateQuestion(qi, "correctIndex", oi)}
+                          className={`w-6 h-6 rounded-full border-2 flex items-center justify-center shrink-0 transition-all ${q.correctIndex === oi ? "border-green-400 bg-green-400/20" : "border-white/20 hover:border-white/50"}`}>
                           {q.correctIndex === oi && <Check className="w-3 h-3 text-green-400" />}
                         </button>
-                        <input
-                          value={opt}
-                          onChange={e => updateOption(qi, oi, e.target.value)}
-                          className="flex-1 bg-black/30 border border-white/5 rounded-lg p-2.5 text-white placeholder:text-slate-600 focus:outline-none focus:border-primary/30 text-sm"
-                          placeholder={`الخيار ${oi + 1}`}
-                        />
+                        <input value={opt} onChange={e => updateOption(qi, oi, e.target.value)}
+                          className="flex-1 bg-black/30 border border-white/5 rounded-lg p-2.5 text-white placeholder:text-slate-600 focus:outline-none focus:border-primary/30 text-sm" placeholder={`الخيار ${oi + 1}`} />
                       </div>
                     ))}
                   </div>
-                  <p className="text-slate-500 text-xs mt-3 flex items-center gap-1">
-                    <CheckSquare className="w-3 h-3" />
-                    اضغط على الدائرة لتحديد الإجابة الصحيحة
-                  </p>
+                  <p className="text-slate-500 text-xs mt-3 flex items-center gap-1"><CheckSquare className="w-3 h-3" /> اضغط على الدائرة لتحديد الإجابة الصحيحة</p>
                 </div>
               ))}
             </div>
-
-            <button
-              onClick={addQuestion}
-              className="w-full border-2 border-dashed border-white/10 hover:border-primary/50 text-slate-400 hover:text-primary py-4 rounded-2xl font-bold flex items-center justify-center gap-2 transition-all"
-            >
+            <button onClick={addQuestion} className="w-full border-2 border-dashed border-white/10 hover:border-primary/50 text-slate-400 hover:text-primary py-4 rounded-2xl font-bold flex items-center justify-center gap-2 transition-all">
               <Plus className="w-5 h-5" /> إضافة سؤال جديد
             </button>
           </div>
@@ -405,7 +291,216 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
   );
 }
 
-// ─── Main Content Page ──────────────────────────────────────────────────────
+// ─── Tree Node Component (recursive) ────────────────────────────────────────────
+
+function TreeNodeRow({
+  node, courseId, depth = 0, selectedLesson, onSelectLesson, onRefresh,
+}: {
+  node: TreeNode; courseId: number; depth?: number;
+  selectedLesson: number | null;
+  onSelectLesson: (id: number) => void;
+  onRefresh: () => void;
+}) {
+  const [expanded, setExpanded] = useState(depth < 2);
+  const [addingChild, setAddingChild] = useState<"semester" | "month" | "folder" | "lesson" | null>(null);
+  const [childName, setChildName] = useState("");
+  const [childPrice, setChildPrice] = useState("0");
+  const [editingName, setEditingName] = useState(false);
+  const [nameVal, setNameVal] = useState(node.name);
+  const [editingPrice, setEditingPrice] = useState(false);
+  const [priceVal, setPriceVal] = useState(String(node.price));
+
+  const indent = depth * 12;
+
+  const typeIcon = () => {
+    if (node.unitType === "semester") return <Calendar className="w-3.5 h-3.5 text-blue-400 shrink-0" />;
+    if (node.unitType === "month") return <Package className="w-3.5 h-3.5 text-accent shrink-0" />;
+    return <Folder className="w-3.5 h-3.5 text-yellow-400/70 shrink-0" />;
+  };
+
+  const canAddSemester = false; // semesters are top-level of course, added from course row
+  const canAddMonth = node.unitType === "semester";
+  const canAddFolder = node.unitType === "month" || node.unitType === "folder";
+  const canAddLesson = node.unitType === "month" || node.unitType === "folder";
+
+  const createChild = async () => {
+    if (!childName.trim()) return;
+    try {
+      if (addingChild === "lesson") {
+        await apiFetch(`/admin/units/${node.id}/lessons`, {
+          method: "POST",
+          body: JSON.stringify({ title: childName, orderIndex: node.lessons.length }),
+        });
+      } else {
+        await apiFetch("/admin/units", {
+          method: "POST",
+          body: JSON.stringify({
+            courseId,
+            parentId: node.id,
+            unitType: addingChild,
+            name: childName,
+            orderIndex: node.children.length,
+            price: addingChild === "month" ? parseFloat(childPrice) : 0,
+          }),
+        });
+      }
+      setAddingChild(null);
+      setChildName("");
+      setChildPrice("0");
+      onRefresh();
+      setExpanded(true);
+    } catch { alert("حدث خطأ"); }
+  };
+
+  const deleteNode = async () => {
+    if (!confirm(`حذف "${node.name}" وكل محتواه؟`)) return;
+    await apiFetch(`/admin/units/${node.id}`, { method: "DELETE" });
+    onRefresh();
+  };
+
+  const saveNameEdit = async () => {
+    await apiFetch(`/admin/units/${node.id}/meta`, { method: "PUT", body: JSON.stringify({ name: nameVal }) });
+    setEditingName(false);
+    onRefresh();
+  };
+
+  const savePriceEdit = async () => {
+    await apiFetch(`/admin/units/${node.id}/meta`, { method: "PUT", body: JSON.stringify({ price: parseFloat(priceVal) }) });
+    setEditingPrice(false);
+    onRefresh();
+  };
+
+  const toggleVisibility = async () => {
+    await apiFetch(`/admin/units/${node.id}/meta`, { method: "PUT", body: JSON.stringify({ isVisible: !node.isVisible }) });
+    onRefresh();
+  };
+
+  return (
+    <div>
+      {/* Node Row */}
+      <div
+        className="flex items-center gap-1 group hover:bg-white/[0.03] transition-colors"
+        style={{ paddingRight: `${indent + 4}px` }}
+      >
+        <button onClick={() => setExpanded(e => !e)} className="p-1 text-slate-500 hover:text-white shrink-0">
+          {(node.children.length > 0 || node.lessons.length > 0)
+            ? expanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />
+            : <span className="w-3 h-3 inline-block" />
+          }
+        </button>
+
+        {typeIcon()}
+
+        <div className="flex-1 flex items-center gap-1.5 min-w-0 py-2">
+          {editingName ? (
+            <div className="flex-1 flex gap-1">
+              <input value={nameVal} onChange={e => setNameVal(e.target.value)}
+                className="flex-1 bg-black/40 border border-white/10 rounded-md p-1 text-white text-xs focus:outline-none"
+                onKeyDown={e => e.key === "Enter" && saveNameEdit()} autoFocus />
+              <button onClick={saveNameEdit} className="text-green-400 p-0.5"><Check className="w-3 h-3" /></button>
+              <button onClick={() => setEditingName(false)} className="text-slate-500 p-0.5"><X className="w-3 h-3" /></button>
+            </div>
+          ) : (
+            <span className={`text-xs font-bold truncate flex-1 ${node.isVisible ? "text-slate-300" : "text-slate-600 line-through"}`}>{node.name}</span>
+          )}
+
+          {/* Month price badge */}
+          {node.unitType === "month" && !editingName && (
+            editingPrice ? (
+              <div className="flex gap-1">
+                <input type="number" value={priceVal} onChange={e => setPriceVal(e.target.value)}
+                  className="w-20 bg-black/40 border border-white/10 rounded-md p-1 text-accent text-xs focus:outline-none"
+                  onKeyDown={e => e.key === "Enter" && savePriceEdit()} autoFocus />
+                <button onClick={savePriceEdit} className="text-green-400 p-0.5"><Check className="w-3 h-3" /></button>
+                <button onClick={() => setEditingPrice(false)} className="text-slate-500 p-0.5"><X className="w-3 h-3" /></button>
+              </div>
+            ) : (
+              <button onClick={() => setEditingPrice(true)}
+                className="flex items-center gap-0.5 text-accent text-[10px] font-bold bg-accent/10 px-2 py-0.5 rounded-full border border-accent/20 hover:bg-accent/20 transition-colors">
+                <DollarSign className="w-2.5 h-2.5" />
+                {node.price} ج
+              </button>
+            )
+          )}
+        </div>
+
+        {/* Actions (visible on hover) */}
+        <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 shrink-0">
+          {node.unitType === "semester" && (
+            <button onClick={toggleVisibility} className={`p-1 ${node.isVisible ? "text-slate-500 hover:text-white" : "text-blue-400"}`} title="إخفاء/إظهار">
+              {node.isVisible ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+            </button>
+          )}
+          <button onClick={() => setEditingName(true)} className="text-slate-500 hover:text-white p-1"><Edit2 className="w-3 h-3" /></button>
+          {canAddMonth && <button onClick={() => { setAddingChild("month"); setExpanded(true); }} className="text-amber-400/60 hover:text-amber-400 p-1" title="إضافة شهر"><Plus className="w-3 h-3" /></button>}
+          {canAddFolder && <button onClick={() => { setAddingChild("folder"); setExpanded(true); }} className="text-yellow-400/60 hover:text-yellow-400 p-1" title="إضافة مجلد"><Folder className="w-3 h-3" /></button>}
+          {canAddLesson && <button onClick={() => { setAddingChild("lesson"); setExpanded(true); }} className="text-primary/60 hover:text-primary p-1" title="إضافة درس"><FileText className="w-3 h-3" /></button>}
+          <button onClick={deleteNode} className="text-red-500/40 hover:text-red-500 p-1"><Trash2 className="w-3 h-3" /></button>
+        </div>
+      </div>
+
+      {/* Add child form */}
+      {addingChild && (
+        <div className="mx-2 my-1 flex flex-col gap-1.5" style={{ marginRight: `${indent + 20}px` }}>
+          <div className="text-[10px] text-slate-500 font-bold px-1">
+            {addingChild === "month" ? "شهر جديد" : addingChild === "folder" ? "مجلد جديد" : "درس جديد"}
+          </div>
+          <input value={childName} onChange={e => setChildName(e.target.value)} placeholder="الاسم"
+            className="bg-black/40 border border-white/10 rounded-lg p-1.5 text-white text-xs focus:outline-none focus:border-primary/50"
+            onKeyDown={e => e.key === "Enter" && createChild()} autoFocus />
+          {addingChild === "month" && (
+            <input type="number" value={childPrice} onChange={e => setChildPrice(e.target.value)}
+              placeholder="السعر (جنيه)" min={0}
+              className="bg-black/40 border border-white/10 rounded-lg p-1.5 text-accent text-xs focus:outline-none focus:border-accent/50" />
+          )}
+          <div className="flex gap-1">
+            <button onClick={createChild} className="flex-1 bg-primary text-white py-1 rounded-lg text-xs font-bold">إضافة</button>
+            <button onClick={() => { setAddingChild(null); setChildName(""); }} className="flex-1 bg-white/5 text-slate-400 py-1 rounded-lg text-xs">إلغاء</button>
+          </div>
+        </div>
+      )}
+
+      {/* Children */}
+      {expanded && (
+        <div>
+          {node.children.map(child => (
+            <TreeNodeRow key={child.id} node={child} courseId={courseId} depth={depth + 1}
+              selectedLesson={selectedLesson} onSelectLesson={onSelectLesson} onRefresh={onRefresh} />
+          ))}
+          {node.lessons.map(lesson => (
+            <div
+              key={lesson.id}
+              className={`flex items-center gap-1 group cursor-pointer transition-colors ${selectedLesson === lesson.id ? "bg-primary/15 border-r-2 border-primary" : "hover:bg-white/[0.03]"}`}
+              style={{ paddingRight: `${indent + 28}px` }}
+              onClick={() => onSelectLesson(lesson.id)}
+            >
+              <div className="flex-1 flex items-center gap-2 py-2">
+                <FileText className={`w-3.5 h-3.5 shrink-0 ${selectedLesson === lesson.id ? "text-primary" : "text-slate-600"}`} />
+                <div className="flex-1 min-w-0">
+                  <span className={`text-xs truncate block ${selectedLesson === lesson.id ? "text-white font-bold" : "text-slate-400"}`}>{lesson.title}</span>
+                  <div className="flex gap-1 mt-0.5">
+                    {lesson.videoUrl && <span className="text-[9px] text-blue-400 bg-blue-400/10 px-1 rounded">فيديو</span>}
+                    {lesson.hasQuiz && <span className="text-[9px] text-amber-400 bg-amber-400/10 px-1 rounded">امتحان</span>}
+                  </div>
+                </div>
+              </div>
+              <button onClick={async e => {
+                e.stopPropagation();
+                if (!confirm("حذف هذا الدرس؟")) return;
+                await apiFetch(`/admin/lessons/${lesson.id}`, { method: "DELETE" });
+                onRefresh();
+              }} className="opacity-0 group-hover:opacity-100 text-red-500/40 hover:text-red-500 p-1 shrink-0 ml-1">
+                <Trash2 className="w-3 h-3" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Main Content Page ──────────────────────────────────────────────────────────
 
 export default function Content() {
   const [expandedGrades, setExpandedGrades] = useState<Set<string>>(new Set());
@@ -413,62 +508,18 @@ export default function Content() {
   const [loadingGrade, setLoadingGrade] = useState<string | null>(null);
 
   const [expandedCourse, setExpandedCourse] = useState<number | null>(null);
-  const [courseTree, setCourseTree] = useState<Record<number, { units: Unit[] }>>({});
+  const [courseTree, setCourseTree] = useState<Record<number, TreeNode[]>>({});
   const [loadingCourse, setLoadingCourse] = useState<number | null>(null);
 
   const [selectedLesson, setSelectedLesson] = useState<number | null>(null);
-  const [editingUnitId, setEditingUnitId] = useState<number | null>(null);
-  const [editingUnitName, setEditingUnitName] = useState("");
 
-  // Drag & Drop state
-  const dragItem = useRef<{ type: "lesson" | "unit"; id: number; fromUnitId?: number; fromCourseId?: number } | null>(null);
-  const [dragOverUnit, setDragOverUnit] = useState<number | null>(null);
-  const [dragOverCourse, setDragOverCourse] = useState<number | null>(null);
-
-  const handleLessonDragStart = (lessonId: number, unitId: number) => {
-    dragItem.current = { type: "lesson", id: lessonId, fromUnitId: unitId };
-  };
-
-  const handleUnitDragStart = (unitId: number, courseId: number) => {
-    dragItem.current = { type: "unit", id: unitId, fromCourseId: courseId };
-  };
-
-  const handleDragEnd = () => {
-    dragItem.current = null;
-    setDragOverUnit(null);
-    setDragOverCourse(null);
-  };
-
-  const handleDropOnUnit = async (targetUnitId: number, courseId: number) => {
-    const item = dragItem.current;
-    setDragOverUnit(null);
-    if (!item || item.type !== "lesson" || item.fromUnitId === targetUnitId) { dragItem.current = null; return; }
-    try {
-      await apiFetch(`/admin/lessons/${item.id}/move`, { method: "PUT", body: JSON.stringify({ unitId: targetUnitId }) });
-      await refreshCourse(courseId);
-    } catch { alert("تعذّر نقل الدرس"); }
-    dragItem.current = null;
-  };
-
-  const handleDropOnCourse = async (targetCourseId: number) => {
-    const item = dragItem.current;
-    setDragOverCourse(null);
-    if (!item || item.type !== "unit" || item.fromCourseId === targetCourseId) { dragItem.current = null; return; }
-    try {
-      await apiFetch(`/admin/units/${item.id}/move`, { method: "PUT", body: JSON.stringify({ courseId: targetCourseId }) });
-      if (item.fromCourseId) await refreshCourse(item.fromCourseId);
-      await refreshCourse(targetCourseId);
-    } catch { alert("تعذّر نقل الوحدة"); }
-    dragItem.current = null;
-  };
-
-  // Create state
+  // Course creation state
   const [addingCourse, setAddingCourse] = useState<string | null>(null);
   const [newCourse, setNewCourse] = useState({ name: "", teacherName: "", price: "0", description: "" });
-  const [addingUnit, setAddingUnit] = useState<number | null>(null);
-  const [newUnitName, setNewUnitName] = useState("");
-  const [addingLesson, setAddingLesson] = useState<number | null>(null);
-  const [newLessonTitle, setNewLessonTitle] = useState("");
+
+  // Semester creation
+  const [addingSemester, setAddingSemester] = useState<number | null>(null);
+  const [semesterNum, setSemesterNum] = useState<1 | 2>(1);
 
   const toggleGrade = async (gradeId: string) => {
     const next = new Set(expandedGrades);
@@ -480,7 +531,7 @@ export default function Content() {
       try {
         const data = await apiFetch(`/admin/courses?grade=${gradeId}`);
         setCourses(prev => ({ ...prev, [gradeId]: data }));
-      } catch { /* noop */ }
+      } catch { }
       setLoadingGrade(null);
     }
   };
@@ -489,23 +540,21 @@ export default function Content() {
     if (expandedCourse === courseId) { setExpandedCourse(null); setSelectedLesson(null); return; }
     setExpandedCourse(courseId);
     setSelectedLesson(null);
-    if (!courseTree[courseId]) {
-      setLoadingCourse(courseId);
-      try {
-        const data = await apiFetch(`/admin/courses/${courseId}/full`);
-        setCourseTree(prev => ({ ...prev, [courseId]: { units: data.units } }));
-      } catch { /* noop */ }
-      setLoadingCourse(null);
-    }
+    await loadCourseTree(courseId);
   };
 
-  const refreshCourse = async (courseId: number) => {
+  const loadCourseTree = async (courseId: number) => {
     setLoadingCourse(courseId);
     try {
       const data = await apiFetch(`/admin/courses/${courseId}/full`);
-      setCourseTree(prev => ({ ...prev, [courseId]: { units: data.units } }));
-    } catch { /* noop */ }
+      setCourseTree(prev => ({ ...prev, [courseId]: data.tree || [] }));
+    } catch { }
     setLoadingCourse(null);
+  };
+
+  const refreshCourse = async (courseId?: number) => {
+    const id = courseId ?? expandedCourse;
+    if (id) await loadCourseTree(id);
   };
 
   const refreshGrade = async (gradeId: string) => {
@@ -513,17 +562,14 @@ export default function Content() {
     try {
       const data = await apiFetch(`/admin/courses?grade=${gradeId}`);
       setCourses(prev => ({ ...prev, [gradeId]: data }));
-    } catch { /* noop */ }
+    } catch { }
     setLoadingGrade(null);
   };
 
   const createCourse = async (gradeId: string) => {
     if (!newCourse.name) return;
     try {
-      await apiFetch("/admin/courses", {
-        method: "POST",
-        body: JSON.stringify({ ...newCourse, price: +newCourse.price, grade: gradeId }),
-      });
+      await apiFetch("/admin/courses", { method: "POST", body: JSON.stringify({ ...newCourse, price: +newCourse.price, grade: gradeId }) });
       setAddingCourse(null);
       setNewCourse({ name: "", teacherName: "", price: "0", description: "" });
       await refreshGrade(gradeId);
@@ -531,46 +577,19 @@ export default function Content() {
   };
 
   const deleteCourse = async (courseId: number, gradeId: string) => {
-    if (!confirm("هل تريد حذف هذه المادة وكل محتواها؟")) return;
+    if (!confirm("حذف هذه المادة وكل محتواها؟")) return;
     await apiFetch(`/admin/courses/${courseId}`, { method: "DELETE" });
     setCourses(prev => ({ ...prev, [gradeId]: (prev[gradeId] || []).filter(c => c.id !== courseId) }));
     if (expandedCourse === courseId) setExpandedCourse(null);
   };
 
-  const createUnit = async (courseId: number) => {
-    if (!newUnitName) return;
-    const tree = courseTree[courseId];
-    await apiFetch(`/admin/courses/${courseId}/units`, {
+  const createSemester = async (courseId: number) => {
+    const semName = `الفصل ${semesterNum === 1 ? "الأول" : "الثاني"}`;
+    await apiFetch("/admin/units", {
       method: "POST",
-      body: JSON.stringify({ name: newUnitName, orderIndex: (tree?.units?.length || 0) }),
+      body: JSON.stringify({ courseId, unitType: "semester", name: semName, semester: semesterNum, orderIndex: semesterNum - 1 }),
     });
-    setAddingUnit(null);
-    setNewUnitName("");
-    await refreshCourse(courseId);
-  };
-
-  const deleteUnit = async (unitId: number, courseId: number) => {
-    if (!confirm("حذف الوحدة وكل دروسها؟")) return;
-    await apiFetch(`/admin/units/${unitId}`, { method: "DELETE" });
-    await refreshCourse(courseId);
-  };
-
-  const createLesson = async (unitId: number, courseId: number) => {
-    if (!newLessonTitle) return;
-    const unit = courseTree[courseId]?.units.find(u => u.id === unitId);
-    await apiFetch(`/admin/units/${unitId}/lessons`, {
-      method: "POST",
-      body: JSON.stringify({ title: newLessonTitle, orderIndex: (unit?.lessons?.length || 0) }),
-    });
-    setAddingLesson(null);
-    setNewLessonTitle("");
-    await refreshCourse(courseId);
-  };
-
-  const deleteLesson = async (lessonId: number, courseId: number) => {
-    if (!confirm("حذف هذا الدرس؟")) return;
-    await apiFetch(`/admin/lessons/${lessonId}`, { method: "DELETE" });
-    if (selectedLesson === lessonId) setSelectedLesson(null);
+    setAddingSemester(null);
     await refreshCourse(courseId);
   };
 
@@ -593,28 +612,23 @@ export default function Content() {
             return (
               <div key={grade.id}>
                 {/* Grade Row */}
-                <button
-                  onClick={() => toggleGrade(grade.id)}
-                  className="w-full flex items-center gap-2 px-4 py-3 hover:bg-white/5 transition-colors text-right group"
-                >
+                <button onClick={() => toggleGrade(grade.id)}
+                  className="w-full flex items-center gap-2 px-4 py-3 hover:bg-white/5 transition-colors text-right group">
                   <GraduationCap className="w-4 h-4 text-primary shrink-0" />
                   <span className="flex-1 text-sm font-bold text-slate-200 truncate">{grade.name}</span>
-                  {loadingGrade === grade.id
-                    ? <Loader2 className="w-4 h-4 text-slate-500 animate-spin" />
-                    : isOpen
-                      ? <ChevronDown className="w-4 h-4 text-slate-500" />
-                      : <ChevronLeft className="w-4 h-4 text-slate-500" />}
+                  {loadingGrade === grade.id ? <Loader2 className="w-4 h-4 text-slate-500 animate-spin" />
+                    : isOpen ? <ChevronDown className="w-4 h-4 text-slate-500" /> : <ChevronLeft className="w-4 h-4 text-slate-500" />}
                 </button>
 
                 {isOpen && (
                   <div className="border-r-2 border-primary/20 mr-4">
-                    {/* Add Course */}
+                    {/* Add Course Form */}
                     {addingCourse === grade.id ? (
                       <div className="mx-3 my-2 bg-black/50 border border-white/10 rounded-xl p-3 space-y-2">
-                        <input value={newCourse.name} onChange={e => setNewCourse(c => ({ ...c, name: e.target.value }))} placeholder="اسم المادة" className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white text-xs focus:outline-none focus:border-primary/50" />
+                        <input value={newCourse.name} onChange={e => setNewCourse(c => ({ ...c, name: e.target.value }))} placeholder="اسم المادة *" className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white text-xs focus:outline-none focus:border-primary/50" />
                         <input value={newCourse.teacherName} onChange={e => setNewCourse(c => ({ ...c, teacherName: e.target.value }))} placeholder="اسم المعلم" className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white text-xs focus:outline-none focus:border-primary/50" />
-                        <input type="number" value={newCourse.price} onChange={e => setNewCourse(c => ({ ...c, price: e.target.value }))} placeholder="السعر" className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white text-xs focus:outline-none focus:border-primary/50" />
-                        <input value={newCourse.description} onChange={e => setNewCourse(c => ({ ...c, description: e.target.value }))} placeholder="وصف المادة" className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white text-xs focus:outline-none focus:border-primary/50" />
+                        <input type="number" value={newCourse.price} onChange={e => setNewCourse(c => ({ ...c, price: e.target.value }))} placeholder="السعر الكلي" className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white text-xs focus:outline-none focus:border-primary/50" />
+                        <input value={newCourse.description} onChange={e => setNewCourse(c => ({ ...c, description: e.target.value }))} placeholder="وصف قصير" className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white text-xs focus:outline-none focus:border-primary/50" />
                         <div className="flex gap-2">
                           <button onClick={() => createCourse(grade.id)} className="flex-1 bg-primary text-white py-1.5 rounded-lg text-xs font-bold">حفظ</button>
                           <button onClick={() => setAddingCourse(null)} className="flex-1 bg-white/5 text-slate-400 py-1.5 rounded-lg text-xs">إلغاء</button>
@@ -626,128 +640,72 @@ export default function Content() {
                       </button>
                     )}
 
-                    {loadingGrade === grade.id && <div className="px-5 py-2"><Loader2 className="w-4 h-4 animate-spin text-slate-500" /></div>}
-
                     {gradeCourses.map(course => {
                       const isCourseOpen = expandedCourse === course.id;
-                      const tree = courseTree[course.id];
+                      const tree = courseTree[course.id] || [];
 
                       return (
                         <div key={course.id}>
-                          {/* Course Row — drop target for units */}
-                          <div
-                            className={`flex items-center gap-1 pr-2 group hover:bg-white/[0.03] transition-colors ${dragOverCourse === course.id ? "bg-amber-400/10 border-r-2 border-amber-400" : ""}`}
-                            onDragOver={e => { if (dragItem.current?.type === "unit") { e.preventDefault(); setDragOverCourse(course.id); } }}
-                            onDragLeave={() => setDragOverCourse(null)}
-                            onDrop={e => { e.preventDefault(); handleDropOnCourse(course.id); }}
-                          >
+                          {/* Course Row */}
+                          <div className="flex items-center gap-1 pr-2 group hover:bg-white/[0.03] transition-colors">
                             <button onClick={() => toggleCourse(course.id)} className="flex-1 flex items-center gap-2 px-3 py-2.5 text-right">
                               {isCourseOpen ? <FolderOpen className="w-4 h-4 text-amber-400 shrink-0" /> : <Folder className="w-4 h-4 text-amber-400/60 shrink-0" />}
                               <div className="flex-1 min-w-0">
                                 <div className="text-sm font-bold text-slate-300 truncate">{course.name}</div>
                                 {course.teacherName && <div className="text-xs text-slate-600 truncate">{course.teacherName}</div>}
                               </div>
-                              {loadingCourse === course.id ? <Loader2 className="w-3.5 h-3.5 text-slate-500 animate-spin" /> : isCourseOpen ? <ChevronDown className="w-3.5 h-3.5 text-slate-500" /> : <ChevronLeft className="w-3.5 h-3.5 text-slate-500" />}
+                              {loadingCourse === course.id ? <Loader2 className="w-3.5 h-3.5 text-slate-500 animate-spin" />
+                                : isCourseOpen ? <ChevronDown className="w-3.5 h-3.5 text-slate-500" /> : <ChevronLeft className="w-3.5 h-3.5 text-slate-500" />}
                             </button>
                             <button onClick={() => deleteCourse(course.id, grade.id)} className="opacity-0 group-hover:opacity-100 text-red-500/50 hover:text-red-500 p-1 transition-all">
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           </div>
 
-                          {isCourseOpen && tree && (
+                          {isCourseOpen && (
                             <div className="border-r-2 border-amber-400/20 mr-6">
-                              {/* Add Unit */}
-                              {addingUnit === course.id ? (
-                                <div className="mx-2 my-1.5 flex gap-1">
-                                  <input value={newUnitName} onChange={e => setNewUnitName(e.target.value)} placeholder="اسم الوحدة" className="flex-1 bg-black/40 border border-white/10 rounded-lg p-1.5 text-white text-xs focus:outline-none focus:border-primary/50" onKeyDown={e => e.key === "Enter" && createUnit(course.id)} />
-                                  <button onClick={() => createUnit(course.id)} className="bg-primary text-white px-2 py-1 rounded-lg text-xs"><Check className="w-3 h-3" /></button>
-                                  <button onClick={() => setAddingUnit(null)} className="text-slate-500 px-1"><X className="w-3 h-3" /></button>
+                              {/* Add Semester */}
+                              {addingSemester === course.id ? (
+                                <div className="mx-2 my-1.5 bg-black/50 border border-blue-400/20 rounded-xl p-3 space-y-2">
+                                  <p className="text-blue-400 text-xs font-bold">إضافة فصل دراسي</p>
+                                  <div className="flex gap-2">
+                                    {([1, 2] as const).map(n => (
+                                      <button key={n} onClick={() => setSemesterNum(n)}
+                                        className={`flex-1 py-2 rounded-lg text-xs font-bold border transition-all ${semesterNum === n ? "bg-blue-500/20 border-blue-400 text-blue-300" : "border-white/10 text-slate-400"}`}>
+                                        {n === 1 ? "الأول" : "الثاني"}
+                                      </button>
+                                    ))}
+                                  </div>
+                                  <div className="flex gap-2">
+                                    <button onClick={() => createSemester(course.id)} className="flex-1 bg-blue-600 text-white py-1.5 rounded-lg text-xs font-bold">إضافة</button>
+                                    <button onClick={() => setAddingSemester(null)} className="flex-1 bg-white/5 text-slate-400 py-1.5 rounded-lg text-xs">إلغاء</button>
+                                  </div>
                                 </div>
                               ) : (
-                                <button onClick={() => { setAddingUnit(course.id); setNewUnitName(""); }} className="w-full flex items-center gap-2 px-4 py-1.5 text-xs text-amber-400/60 hover:text-amber-400 hover:bg-amber-400/5 transition-colors">
-                                  <Plus className="w-3 h-3" /> إضافة وحدة
+                                <button onClick={() => { setAddingSemester(course.id); setSemesterNum(1); }}
+                                  className="w-full flex items-center gap-2 px-4 py-1.5 text-xs text-blue-400/60 hover:text-blue-400 hover:bg-blue-400/5 transition-colors">
+                                  <Calendar className="w-3 h-3" /> إضافة فصل دراسي
                                 </button>
                               )}
 
-                              {tree.units.map(unit => (
-                                <div key={unit.id}>
-                                  {/* Unit Row — draggable + drop target for lessons */}
-                                  <div
-                                    className={`flex items-center gap-1 pr-1 group hover:bg-white/[0.02] transition-colors ${dragOverUnit === unit.id ? "bg-purple-400/10 border-r-2 border-purple-400" : ""}`}
-                                    draggable
-                                    onDragStart={() => handleUnitDragStart(unit.id, course.id)}
-                                    onDragEnd={handleDragEnd}
-                                    onDragOver={e => { if (dragItem.current?.type === "lesson") { e.preventDefault(); setDragOverUnit(unit.id); } }}
-                                    onDragLeave={() => setDragOverUnit(null)}
-                                    onDrop={e => { e.preventDefault(); handleDropOnUnit(unit.id, course.id); }}
-                                  >
-                                    <div className="flex-1 flex items-center gap-2 px-3 py-2">
-                                      <GripVertical className="w-3 h-3 text-slate-700 shrink-0 cursor-grab" />
-                                      <Layers className="w-3.5 h-3.5 text-purple-400/70 shrink-0" />
-                                      {editingUnitId === unit.id ? (
-                                        <div className="flex-1 flex gap-1">
-                                          <input value={editingUnitName} onChange={e => setEditingUnitName(e.target.value)} className="flex-1 bg-black/40 border border-white/10 rounded-md p-1 text-white text-xs focus:outline-none" />
-                                          <button onClick={async () => {
-                                            await apiFetch(`/admin/units/${unit.id}`, { method: "PUT", body: JSON.stringify({ name: editingUnitName }) }).catch(() => { });
-                                            setEditingUnitId(null);
-                                            await refreshCourse(course.id);
-                                          }} className="text-green-400"><Check className="w-3 h-3" /></button>
-                                          <button onClick={() => setEditingUnitId(null)} className="text-slate-500"><X className="w-3 h-3" /></button>
-                                        </div>
-                                      ) : (
-                                        <span className="flex-1 text-xs font-bold text-slate-400 truncate">{unit.name}</span>
-                                      )}
-                                    </div>
-                                    {editingUnitId !== unit.id && (
-                                      <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5">
-                                        <button onClick={() => { setEditingUnitId(unit.id); setEditingUnitName(unit.name); }} className="text-slate-500 hover:text-white p-1"><Edit2 className="w-3 h-3" /></button>
-                                        <button onClick={() => deleteUnit(unit.id, course.id)} className="text-red-500/50 hover:text-red-500 p-1"><Trash2 className="w-3 h-3" /></button>
-                                      </div>
-                                    )}
-                                  </div>
-
-                                  {/* Lessons */}
-                                  <div className="border-r-2 border-purple-400/15 mr-5">
-                                    {addingLesson === unit.id ? (
-                                      <div className="mx-2 my-1 flex gap-1">
-                                        <input value={newLessonTitle} onChange={e => setNewLessonTitle(e.target.value)} placeholder="عنوان الدرس" className="flex-1 bg-black/40 border border-white/10 rounded-lg p-1.5 text-white text-xs focus:outline-none focus:border-primary/50" onKeyDown={e => e.key === "Enter" && createLesson(unit.id, course.id)} />
-                                        <button onClick={() => createLesson(unit.id, course.id)} className="bg-primary text-white px-2 py-1 rounded-lg text-xs"><Check className="w-3 h-3" /></button>
-                                        <button onClick={() => setAddingLesson(null)} className="text-slate-500 px-1"><X className="w-3 h-3" /></button>
-                                      </div>
-                                    ) : (
-                                      <button onClick={() => { setAddingLesson(unit.id); setNewLessonTitle(""); }} className="w-full flex items-center gap-2 px-4 py-1 text-xs text-purple-400/50 hover:text-purple-400 hover:bg-purple-400/5 transition-colors">
-                                        <Plus className="w-3 h-3" /> إضافة درس
-                                      </button>
-                                    )}
-
-                                    {unit.lessons.map(lesson => (
-                                      <div
-                                        key={lesson.id}
-                                        draggable
-                                        onDragStart={e => { e.stopPropagation(); handleLessonDragStart(lesson.id, unit.id); }}
-                                        onDragEnd={handleDragEnd}
-                                        className={`flex items-center gap-1 pr-1 group cursor-pointer transition-colors ${selectedLesson === lesson.id ? "bg-primary/15 border-r-2 border-primary" : "hover:bg-white/[0.03]"}`}
-                                        onClick={() => setSelectedLesson(lesson.id)}
-                                      >
-                                        <div className="flex-1 flex items-center gap-2 px-3 py-2">
-                                          <GripVertical className="w-3 h-3 text-slate-700 cursor-grab shrink-0" />
-                                          <FileText className={`w-3.5 h-3.5 shrink-0 ${selectedLesson === lesson.id ? "text-primary" : "text-slate-500"}`} />
-                                          <div className="flex-1 min-w-0">
-                                            <span className={`text-xs truncate block ${selectedLesson === lesson.id ? "text-white font-bold" : "text-slate-400"}`}>{lesson.title}</span>
-                                            <div className="flex gap-1 mt-0.5">
-                                              {lesson.videoUrl && <span className="text-[9px] text-blue-400 bg-blue-400/10 px-1 rounded">فيديو</span>}
-                                              {lesson.hasQuiz && <span className="text-[9px] text-amber-400 bg-amber-400/10 px-1 rounded">امتحان</span>}
-                                            </div>
-                                          </div>
-                                        </div>
-                                        <button onClick={e => { e.stopPropagation(); deleteLesson(lesson.id, course.id); }} className="opacity-0 group-hover:opacity-100 text-red-500/50 hover:text-red-500 p-1">
-                                          <Trash2 className="w-3 h-3" />
-                                        </button>
-                                      </div>
-                                    ))}
-                                  </div>
-                                </div>
+                              {/* Tree nodes */}
+                              {tree.map(node => (
+                                <TreeNodeRow
+                                  key={node.id}
+                                  node={node}
+                                  courseId={course.id}
+                                  depth={0}
+                                  selectedLesson={selectedLesson}
+                                  onSelectLesson={id => setSelectedLesson(id)}
+                                  onRefresh={() => refreshCourse(course.id)}
+                                />
                               ))}
+
+                              {loadingCourse === course.id && (
+                                <div className="flex items-center justify-center py-4">
+                                  <Loader2 className="w-4 h-4 animate-spin text-slate-500" />
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>
@@ -762,18 +720,12 @@ export default function Content() {
 
         {/* ── Lesson Editor Panel ── */}
         {selectedLesson ? (
-          <LessonEditor
-            key={selectedLesson}
-            lessonId={selectedLesson}
-            onSaved={() => {
-              if (expandedCourse) refreshCourse(expandedCourse);
-            }}
-          />
+          <LessonEditor key={selectedLesson} lessonId={selectedLesson} onSaved={() => refreshCourse()} />
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center bg-[#080810] text-slate-600">
             <BookOpen className="w-16 h-16 mb-4 opacity-20" />
             <p className="font-bold text-lg opacity-40">اختر درساً من الشجرة لتعديله</p>
-            <p className="text-sm opacity-30 mt-1">افتح الصف ← المادة ← الوحدة ← الدرس</p>
+            <p className="text-sm opacity-30 mt-1">الصف ← المادة ← الفصل ← الشهر ← الدرس</p>
           </div>
         )}
       </div>

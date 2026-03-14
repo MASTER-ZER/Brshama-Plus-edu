@@ -169,18 +169,26 @@ router.post("/payments/:paymentId/approve", async (req, res) => {
   await db.update(paymentRequestsTable).set({ status: "approved", updatedAt: new Date() })
     .where(eq(paymentRequestsTable.id, paymentId));
 
+  // If payment has a unitId → month-level subscription; otherwise course-wide
+  const unitId = payment.unitId || null;
+
   const [existingSub] = await db.select().from(subscriptionsTable)
-    .where(and(eq(subscriptionsTable.userId, payment.userId), eq(subscriptionsTable.courseId, payment.courseId)));
+    .where(and(
+      eq(subscriptionsTable.userId, payment.userId),
+      eq(subscriptionsTable.courseId, payment.courseId),
+      unitId ? eq(subscriptionsTable.unitId, unitId) : sql`unit_id IS NULL`,
+    ));
 
   if (!existingSub) {
     await db.insert(subscriptionsTable).values({
       userId: payment.userId,
       courseId: payment.courseId,
+      unitId,
       isActive: true,
     });
   } else {
     await db.update(subscriptionsTable).set({ isActive: true })
-      .where(and(eq(subscriptionsTable.userId, payment.userId), eq(subscriptionsTable.courseId, payment.courseId)));
+      .where(eq(subscriptionsTable.id, existingSub.id));
   }
 
   return res.json({ success: true, message: "Payment approved and subscription activated" });
@@ -363,7 +371,7 @@ router.post("/lessons/:lessonId/quiz", async (req, res) => {
   });
 });
 
-// Full course tree (for admin content editor)
+// Full course tree (legacy flat — kept for backward compat)
 router.get("/courses/:courseId/full", async (req, res) => {
   const courseId = parseInt(req.params.courseId);
   const [course] = await db.select().from(coursesTable).where(eq(coursesTable.id, courseId));
@@ -374,33 +382,74 @@ router.get("/courses/:courseId/full", async (req, res) => {
   const quizzes = await db.select().from(quizzesTable);
   const quizMap = new Map(quizzes.map(q => [q.lessonId, q]));
 
+  function mapLesson(l: typeof lessons[0]) {
+    return {
+      id: l.id, title: l.title, description: l.description,
+      orderIndex: l.orderIndex, videoUrl: l.videoUrl,
+      videoThumbnail: l.videoThumbnail, videoTitle: l.videoTitle,
+      hasQuiz: !!quizMap.get(l.id),
+    };
+  }
+
+  function buildTree(parentId: number | null): object[] {
+    return units
+      .filter(u => (u.parentId ?? null) === parentId)
+      .sort((a, b) => a.orderIndex - b.orderIndex)
+      .map(u => ({
+        id: u.id, name: u.name, orderIndex: u.orderIndex,
+        unitType: u.unitType, semester: u.semester,
+        price: parseFloat(u.price ?? "0"),
+        isVisible: u.isVisible,
+        children: buildTree(u.id),
+        lessons: lessons
+          .filter(l => l.unitId === u.id)
+          .sort((a, b) => a.orderIndex - b.orderIndex)
+          .map(mapLesson),
+      }));
+  }
+
   return res.json({
-    id: course.id,
-    name: course.name,
-    description: course.description,
-    price: parseFloat(course.price),
-    grade: course.grade,
-    teacherName: course.teacherName,
-    thumbnailUrl: course.thumbnailUrl,
-    units: units.sort((a, b) => a.orderIndex - b.orderIndex).map(u => ({
-      id: u.id,
-      name: u.name,
-      orderIndex: u.orderIndex,
-      lessons: lessons
-        .filter(l => l.unitId === u.id)
-        .sort((a, b) => a.orderIndex - b.orderIndex)
-        .map(l => ({
-          id: l.id,
-          title: l.title,
-          description: l.description,
-          orderIndex: l.orderIndex,
-          videoUrl: l.videoUrl,
-          videoThumbnail: l.videoThumbnail,
-          videoTitle: l.videoTitle,
-          hasQuiz: !!quizMap.get(l.id),
-        })),
-    })),
+    id: course.id, name: course.name, description: course.description,
+    price: parseFloat(course.price), grade: course.grade,
+    teacherName: course.teacherName, thumbnailUrl: course.thumbnailUrl,
+    tree: buildTree(null),
+    // legacy flat units list (for old components)
+    units: units
+      .filter(u => !u.parentId)
+      .sort((a, b) => a.orderIndex - b.orderIndex)
+      .map(u => ({
+        id: u.id, name: u.name, orderIndex: u.orderIndex,
+        unitType: u.unitType, price: parseFloat(u.price ?? "0"), isVisible: u.isVisible,
+        lessons: lessons.filter(l => l.unitId === u.id).sort((a, b) => a.orderIndex - b.orderIndex).map(mapLesson),
+      })),
   });
+});
+
+// Create unit with hierarchy support (semester/month/folder)
+router.post("/units", async (req, res) => {
+  const { courseId, parentId, unitType, name, orderIndex, semester, price, isVisible } = req.body;
+  const [unit] = await db.insert(unitsTable).values({
+    courseId: parseInt(courseId),
+    parentId: parentId ? parseInt(parentId) : null,
+    unitType: unitType || "folder",
+    name,
+    orderIndex: orderIndex || 0,
+    semester: semester || null,
+    price: price != null ? String(price) : "0",
+    isVisible: isVisible !== false,
+  }).returning();
+  return res.status(201).json(unit);
+});
+
+// Update unit metadata (name, price, isVisible)
+router.put("/units/:unitId/meta", async (req, res) => {
+  const { name, price, isVisible } = req.body;
+  const updates: Record<string, unknown> = {};
+  if (name !== undefined) updates.name = name;
+  if (price !== undefined) updates.price = String(price);
+  if (isVisible !== undefined) updates.isVisible = isVisible;
+  const [unit] = await db.update(unitsTable).set(updates).where(eq(unitsTable.id, parseInt(req.params.unitId))).returning();
+  return res.json(unit);
 });
 
 // Get lesson full detail for editor

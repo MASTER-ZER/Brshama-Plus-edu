@@ -8,8 +8,8 @@ const router = Router();
 
 router.post("/onboarding", authenticate, async (req: AuthRequest, res) => {
   const { fullName, birthDate, gender, governorate, grade, semester, phone } = req.body;
-  if (!fullName || !birthDate || !gender || !governorate || !grade || !semester || !phone) {
-    return res.status(400).json({ error: "Bad Request", message: "All fields are required" });
+  if (!fullName || !gender || !governorate || !grade || !semester || !phone) {
+    return res.status(400).json({ error: "Bad Request", message: "All required fields must be provided" });
   }
 
   const [user] = await db.update(usersTable)
