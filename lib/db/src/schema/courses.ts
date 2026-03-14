@@ -48,17 +48,30 @@ export const slidesTable = pgTable("slides", {
   orderIndex: integer("order_index").notNull().default(0),
 });
 
+// Multiple YouTube videos per lesson
+export const lessonVideosTable = pgTable("lesson_videos", {
+  id: serial("id").primaryKey(),
+  lessonId: integer("lesson_id").notNull().references(() => lessonsTable.id, { onDelete: "cascade" }),
+  title: text("title").notNull().default(""),
+  url: text("url").notNull(),
+  orderIndex: integer("order_index").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 export const insertCourseSchema = createInsertSchema(coursesTable).omit({ id: true, createdAt: true });
 export const insertUnitSchema = createInsertSchema(unitsTable).omit({ id: true, createdAt: true });
 export const insertLessonSchema = createInsertSchema(lessonsTable).omit({ id: true, createdAt: true });
 export const insertSlideSchema = createInsertSchema(slidesTable).omit({ id: true });
+export const insertLessonVideoSchema = createInsertSchema(lessonVideosTable).omit({ id: true, createdAt: true });
 
 export type Course = typeof coursesTable.$inferSelect;
 export type Unit = typeof unitsTable.$inferSelect;
 export type Lesson = typeof lessonsTable.$inferSelect;
 export type Slide = typeof slidesTable.$inferSelect;
+export type LessonVideo = typeof lessonVideosTable.$inferSelect;
 
 export type InsertCourse = z.infer<typeof insertCourseSchema>;
 export type InsertUnit = z.infer<typeof insertUnitSchema>;
 export type InsertLesson = z.infer<typeof insertLessonSchema>;
 export type InsertSlide = z.infer<typeof insertSlideSchema>;
+export type InsertLessonVideo = z.infer<typeof insertLessonVideoSchema>;

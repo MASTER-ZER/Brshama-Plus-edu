@@ -4,7 +4,7 @@ import {
   usersTable, coursesTable, unitsTable, lessonsTable, slidesTable,
   quizzesTable, questionsTable, quizAttemptsTable,
   paymentRequestsTable, paymentMethodsTable, subscriptionsTable,
-  discountCodesTable
+  discountCodesTable, lessonVideosTable
 } from "@workspace/db/schema";
 import { eq, and, sql, gte, count } from "drizzle-orm";
 import { authenticate, requireAdmin, AuthRequest } from "../middlewares/authenticate.js";
@@ -460,6 +460,7 @@ router.get("/lessons/:lessonId/full", async (req, res) => {
   if (!lesson) return res.status(404).json({ error: "Not Found" });
 
   const slides = await db.select().from(slidesTable).where(eq(slidesTable.lessonId, lessonId));
+  const videos = await db.select().from(lessonVideosTable).where(eq(lessonVideosTable.lessonId, lessonId));
   const [quiz] = await db.select().from(quizzesTable).where(eq(quizzesTable.lessonId, lessonId));
 
   let quizData = null;
@@ -482,17 +483,42 @@ router.get("/lessons/:lessonId/full", async (req, res) => {
     id: lesson.id,
     title: lesson.title,
     description: lesson.description,
-    videoUrl: lesson.videoUrl,
-    videoThumbnail: lesson.videoThumbnail,
-    videoTitle: lesson.videoTitle,
+    videos: videos.sort((a, b) => a.orderIndex - b.orderIndex).map(v => ({
+      id: v.id, title: v.title, url: v.url, orderIndex: v.orderIndex,
+    })),
     slides: slides.sort((a, b) => a.orderIndex - b.orderIndex).map(s => ({
-      id: s.id,
-      url: s.url,
-      type: s.type,
-      orderIndex: s.orderIndex,
+      id: s.id, url: s.url, type: s.type, orderIndex: s.orderIndex,
     })),
     quiz: quizData,
   });
+});
+
+// Add a YouTube video to a lesson
+router.post("/lessons/:lessonId/videos", async (req, res) => {
+  const lessonId = parseInt(req.params.lessonId);
+  const { title = "", url } = req.body;
+  if (!url) return res.status(400).json({ error: "url required" });
+  const count = (await db.select().from(lessonVideosTable).where(eq(lessonVideosTable.lessonId, lessonId))).length;
+  const [video] = await db.insert(lessonVideosTable).values({
+    lessonId, title, url, orderIndex: count,
+  }).returning();
+  return res.status(201).json(video);
+});
+
+// Delete a lesson video
+router.delete("/lesson-videos/:videoId", async (req, res) => {
+  await db.delete(lessonVideosTable).where(eq(lessonVideosTable.id, parseInt(req.params.videoId)));
+  return res.json({ success: true });
+});
+
+// Update a lesson video (title/url)
+router.put("/lesson-videos/:videoId", async (req, res) => {
+  const { title, url } = req.body;
+  const updates: Record<string, unknown> = {};
+  if (title !== undefined) updates.title = title;
+  if (url !== undefined) updates.url = url;
+  const [video] = await db.update(lessonVideosTable).set(updates).where(eq(lessonVideosTable.id, parseInt(req.params.videoId))).returning();
+  return res.json(video);
 });
 
 // Upload slide image

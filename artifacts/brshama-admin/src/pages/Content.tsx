@@ -4,7 +4,7 @@ import {
   ChevronDown, ChevronLeft, Plus, BookOpen, Layers, FileText,
   Video, Image as ImageIcon, ClipboardList, Trash2, Save,
   GraduationCap, FolderOpen, Folder, Edit2, Check, X,
-  Upload, RefreshCw, Clock, CheckSquare, Loader2, Play,
+  Upload, Clock, CheckSquare, Loader2, Play,
   AlertCircle, GripVertical, Calendar, Package, DollarSign,
   Eye, EyeOff, ChevronRight
 } from "lucide-react";
@@ -25,11 +25,11 @@ type SlideItem = { id?: number; url: string; type: string; orderIndex: number };
 type Question = { id?: number; text: string; options: string[]; correctIndex: number };
 type LessonDetail = {
   id: number; title: string; description?: string;
-  videoUrl?: string; videoThumbnail?: string; videoTitle?: string;
+  videos: VideoEntry[];
   slides: SlideItem[];
   quiz?: { id?: number; title: string; timeLimitMinutes: number; questions: Question[] } | null;
 };
-type LessonBrief = { id: number; title: string; hasQuiz: boolean; videoUrl?: string };
+type LessonBrief = { id: number; title: string; hasQuiz: boolean; hasVideos?: boolean };
 type TreeNode = {
   id: number; name: string; orderIndex: number;
   unitType: string; semester?: number;
@@ -37,7 +37,8 @@ type TreeNode = {
   children: TreeNode[];
   lessons: LessonBrief[];
 };
-type Course = { id: number; name: string; grade: string; teacherName?: string; price: number };
+type Course = { id: number; name: string; grade: string; price: number };
+type VideoEntry = { id?: number; title: string; url: string; orderIndex: number };
 
 async function apiFetch(path: string, opts: RequestInit = {}) {
   const t = localStorage.getItem("admin_token");
@@ -51,11 +52,6 @@ async function apiFetch(path: string, opts: RequestInit = {}) {
   return res.json();
 }
 
-async function fetchYTInfo(url: string) {
-  const match = url.match(/(?:v=|\/)([0-9A-Za-z_-]{11})/);
-  if (!match) return null;
-  return { thumbnail: `https://img.youtube.com/vi/${match[1]}/hqdefault.jpg`, id: match[1] };
-}
 
 // ─── Lesson Editor ──────────────────────────────────────────────────────────────
 
@@ -229,8 +225,6 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
   const [detail, setDetail] = useState<LessonDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [ytUrl, setYtUrl] = useState("");
-  const [ytFetching, setYtFetching] = useState(false);
   const [slides, setSlides] = useState<SlideItem[]>([]);
   const [uploading, setUploading] = useState(false);
   const [quiz, setQuiz] = useState<{ title: string; timeLimitMinutes: number; questions: Question[] }>({ title: "", timeLimitMinutes: 30, questions: [] });
@@ -238,23 +232,56 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dragOver = useRef<number | null>(null);
 
+  // ─── Multiple videos state ──────────────────────────────────────────────────
+  const [videos, setVideos] = useState<VideoEntry[]>([]);
+  const [newVideoUrl, setNewVideoUrl] = useState("");
+  const [newVideoTitle, setNewVideoTitle] = useState("");
+  const [videoAdding, setVideoAdding] = useState(false);
+  const [editingVideoId, setEditingVideoId] = useState<number | null>(null);
+
   useEffect(() => {
     apiFetch(`/admin/lessons/${lessonId}/full`).then(d => {
       setDetail(d);
       setTitle(d.title);
-      setYtUrl(d.videoUrl || "");
+      setVideos(d.videos || []);
       setSlides(d.slides || []);
       if (d.quiz) setQuiz({ title: d.quiz.title, timeLimitMinutes: d.quiz.timeLimitMinutes, questions: d.quiz.questions || [] });
       setLoading(false);
     });
   }, [lessonId]);
 
-  const fetchYT = async () => {
-    if (!ytUrl) return;
-    setYtFetching(true);
-    const info = await fetchYTInfo(ytUrl);
-    if (info && detail) setDetail(d => d ? { ...d, videoThumbnail: info.thumbnail } : d);
-    setYtFetching(false);
+  const addVideo = async () => {
+    if (!newVideoUrl.trim()) return;
+    setVideoAdding(true);
+    try {
+      const v = await apiFetch(`/admin/lessons/${lessonId}/videos`, {
+        method: "POST",
+        body: JSON.stringify({ title: newVideoTitle.trim(), url: newVideoUrl.trim() }),
+      });
+      setVideos(prev => [...prev, v]);
+      setNewVideoUrl("");
+      setNewVideoTitle("");
+    } catch { alert("حدث خطأ في إضافة الرابط"); }
+    setVideoAdding(false);
+  };
+
+  const deleteVideo = async (videoId: number) => {
+    await apiFetch(`/admin/lesson-videos/${videoId}`, { method: "DELETE" });
+    setVideos(prev => prev.filter(v => v.id !== videoId));
+  };
+
+  const updateVideoField = async (videoId: number, field: "title" | "url", value: string) => {
+    setVideos(prev => prev.map(v => v.id === videoId ? { ...v, [field]: value } : v));
+  };
+
+  const saveVideoEdit = async (videoId: number) => {
+    const v = videos.find(v => v.id === videoId);
+    if (!v) return;
+    await apiFetch(`/admin/lesson-videos/${videoId}`, {
+      method: "PUT",
+      body: JSON.stringify({ title: v.title, url: v.url }),
+    });
+    setEditingVideoId(null);
   };
 
   const handleSlideUpload = async (files: FileList | null) => {
@@ -289,7 +316,7 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
     try {
       await apiFetch(`/admin/lessons/${lessonId}`, {
         method: "PUT",
-        body: JSON.stringify({ title, videoUrl: ytUrl || null, videoThumbnail: detail?.videoThumbnail || null, videoTitle: detail?.videoTitle || null, slides: slides.map((s, i) => ({ url: s.url, type: s.type || "image", orderIndex: i })) }),
+        body: JSON.stringify({ title, slides: slides.map((s, i) => ({ url: s.url, type: s.type || "image", orderIndex: i })) }),
       });
       if (quiz.questions.length > 0) {
         await apiFetch(`/admin/lessons/${lessonId}/quiz`, {
@@ -306,8 +333,6 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
       <Loader2 className="w-8 h-8 text-primary animate-spin" />
     </div>
   );
-
-  const ytId = ytUrl?.match(/(?:v=|\/)([0-9A-Za-z_-]{11})/)?.[1];
 
   return (
     <div className="flex-1 flex flex-col bg-[#0a0a12] border-r border-white/5 overflow-hidden">
@@ -343,30 +368,79 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
         {tab === "video" && (
           <div className="space-y-6 max-w-2xl">
             <div>
-              <label className="text-slate-400 text-sm font-bold mb-2 block">رابط يوتيوب</label>
-              <div className="flex gap-2">
-                <input type="url" placeholder="https://www.youtube.com/watch?v=..." value={ytUrl} onChange={e => setYtUrl(e.target.value)}
-                  className="flex-1 bg-black/40 border border-white/10 rounded-xl p-3 text-white placeholder:text-slate-600 focus:outline-none focus:border-primary/50 text-sm" dir="ltr" />
-                <button onClick={fetchYT} disabled={ytFetching || !ytUrl}
-                  className="bg-primary/20 text-primary hover:bg-primary hover:text-white disabled:opacity-40 px-4 rounded-xl transition-all flex items-center gap-2 text-sm font-bold">
-                  {ytFetching ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />} جلب تلقائي
-                </button>
-              </div>
-            </div>
-            {ytId && (
-              <div className="relative rounded-2xl overflow-hidden bg-black aspect-video shadow-2xl border border-white/10">
-                <img src={`https://img.youtube.com/vi/${ytId}/hqdefault.jpg`} alt="thumbnail" className="w-full h-full object-cover" />
-                <div className="absolute inset-0 flex items-center justify-center bg-black/40">
-                  <div className="w-16 h-16 rounded-full bg-red-600/90 flex items-center justify-center shadow-2xl">
-                    <Play className="w-7 h-7 text-white fill-white mr-[-2px]" />
-                  </div>
+              <h3 className="text-white font-bold mb-1">روابط يوتيوب</h3>
+              <p className="text-slate-500 text-xs mb-4">يمكنك إضافة عدد غير محدود من الفيديوهات لكل درس</p>
+              {/* Add new video */}
+              <div className="glass rounded-2xl p-4 space-y-3 mb-4">
+                <input type="text" placeholder="عنوان الفيديو (اختياري)" value={newVideoTitle} onChange={e => setNewVideoTitle(e.target.value)}
+                  className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-white placeholder:text-slate-600 focus:outline-none focus:border-primary/50 text-sm" />
+                <div className="flex gap-2">
+                  <input type="url" placeholder="https://www.youtube.com/watch?v=..." value={newVideoUrl} onChange={e => setNewVideoUrl(e.target.value)}
+                    className="flex-1 bg-black/40 border border-white/10 rounded-xl p-3 text-white placeholder:text-slate-600 focus:outline-none focus:border-primary/50 text-sm" dir="ltr" />
+                  <button onClick={addVideo} disabled={videoAdding || !newVideoUrl.trim()}
+                    className="bg-primary/20 text-primary hover:bg-primary hover:text-white disabled:opacity-40 px-4 rounded-xl transition-all flex items-center gap-2 text-sm font-bold whitespace-nowrap">
+                    {videoAdding ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />} إضافة
+                  </button>
                 </div>
               </div>
-            )}
-            <div>
-              <label className="text-slate-400 text-sm font-bold mb-2 block">عنوان الفيديو (اختياري)</label>
-              <input value={detail?.videoTitle || ""} onChange={e => setDetail(d => d ? { ...d, videoTitle: e.target.value } : d)}
-                className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-white placeholder:text-slate-600 focus:outline-none focus:border-primary/50 text-sm" placeholder="عنوان الفيديو..." />
+              {/* Videos list */}
+              {videos.length === 0 ? (
+                <div className="text-center py-10 text-slate-600">
+                  <Play className="w-10 h-10 mx-auto mb-3 opacity-30" />
+                  <p className="text-sm">لا توجد فيديوهات بعد</p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {videos.map((v, idx) => {
+                    const ytId = v.url?.match(/(?:v=|\/)([0-9A-Za-z_-]{11})/)?.[1];
+                    const isEditing = editingVideoId === v.id;
+                    return (
+                      <div key={v.id ?? idx} className="glass rounded-2xl p-4 flex gap-3 items-start border border-white/5">
+                        {ytId && (
+                          <div className="relative w-24 h-16 rounded-xl overflow-hidden bg-black flex-shrink-0">
+                            <img src={`https://img.youtube.com/vi/${ytId}/mqdefault.jpg`} alt="" className="w-full h-full object-cover" />
+                            <div className="absolute inset-0 flex items-center justify-center">
+                              <div className="w-8 h-8 rounded-full bg-red-600/90 flex items-center justify-center">
+                                <Play className="w-3 h-3 text-white fill-white ml-[1px]" />
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                        <div className="flex-1 min-w-0">
+                          {isEditing ? (
+                            <div className="space-y-2">
+                              <input value={v.title} onChange={e => v.id && updateVideoField(v.id, "title", e.target.value)}
+                                placeholder="العنوان (اختياري)"
+                                className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white text-sm focus:outline-none focus:border-primary/50" />
+                              <input value={v.url} onChange={e => v.id && updateVideoField(v.id, "url", e.target.value)}
+                                className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white text-sm focus:outline-none focus:border-primary/50" dir="ltr" />
+                              <div className="flex gap-2">
+                                <button onClick={() => v.id && saveVideoEdit(v.id)} className="text-xs bg-primary/20 text-primary hover:bg-primary hover:text-white px-3 py-1 rounded-lg transition-all">حفظ</button>
+                                <button onClick={() => setEditingVideoId(null)} className="text-xs text-slate-500 hover:text-white px-3 py-1 rounded-lg">إلغاء</button>
+                              </div>
+                            </div>
+                          ) : (
+                            <>
+                              <p className="text-white text-sm font-bold truncate">{v.title || `فيديو ${idx + 1}`}</p>
+                              <p className="text-slate-500 text-xs truncate mt-0.5 dir-ltr" dir="ltr">{v.url}</p>
+                            </>
+                          )}
+                        </div>
+                        {!isEditing && (
+                          <div className="flex gap-1">
+                            <button onClick={() => setEditingVideoId(v.id ?? null)} className="p-2 rounded-lg text-slate-400 hover:text-primary hover:bg-primary/10 transition-all">
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                            <button onClick={() => v.id && deleteVideo(v.id)} className="p-2 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-400/10 transition-all">
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -631,8 +705,8 @@ function TreeNodeRow({
             </button>
           )}
           <button onClick={() => setEditingName(true)} className="text-slate-500 hover:text-white p-1"><Edit2 className="w-3 h-3" /></button>
-          {canAddMonth && <button onClick={() => { setAddingChild("month"); setExpanded(true); }} className="text-amber-400/60 hover:text-amber-400 p-1" title="إضافة شهر"><Plus className="w-3 h-3" /></button>}
-          {canAddFolder && <button onClick={() => { setAddingChild("folder"); setExpanded(true); }} className="text-yellow-400/60 hover:text-yellow-400 p-1" title="إضافة مجلد"><Folder className="w-3 h-3" /></button>}
+          {canAddMonth && <button onClick={() => { setAddingChild("month"); setExpanded(true); }} className="text-amber-400/60 hover:text-amber-400 p-1" title="إضافة قسم"><Plus className="w-3 h-3" /></button>}
+          {canAddFolder && <button onClick={() => { setAddingChild("folder"); setExpanded(true); }} className="text-yellow-400/60 hover:text-yellow-400 p-1" title="إضافة وحدة"><Folder className="w-3 h-3" /></button>}
           {canAddLesson && <button onClick={() => { setAddingChild("lesson"); setExpanded(true); }} className="text-primary/60 hover:text-primary p-1" title="إضافة درس"><FileText className="w-3 h-3" /></button>}
           <button onClick={deleteNode} className="text-red-500/40 hover:text-red-500 p-1"><Trash2 className="w-3 h-3" /></button>
         </div>
@@ -642,7 +716,7 @@ function TreeNodeRow({
       {addingChild && (
         <div className="mx-2 my-1 flex flex-col gap-1.5" style={{ marginRight: `${indent + 20}px` }}>
           <div className="text-[10px] text-slate-500 font-bold px-1">
-            {addingChild === "month" ? "شهر جديد" : addingChild === "folder" ? "مجلد جديد" : "درس جديد"}
+            {addingChild === "month" ? "قسم جديد" : addingChild === "folder" ? "وحدة جديدة" : "درس جديد"}
           </div>
           <input value={childName} onChange={e => setChildName(e.target.value)} placeholder="الاسم"
             className="bg-black/40 border border-white/10 rounded-lg p-1.5 text-white text-xs focus:outline-none focus:border-primary/50"
@@ -714,7 +788,7 @@ export default function Content() {
 
   // Course creation state
   const [addingCourse, setAddingCourse] = useState<string | null>(null);
-  const [newCourse, setNewCourse] = useState({ name: "", teacherName: "", price: "0", description: "" });
+  const [newCourse, setNewCourse] = useState({ name: "", price: "0", description: "" });
 
   // Semester creation
   const [addingSemester, setAddingSemester] = useState<number | null>(null);
@@ -770,7 +844,7 @@ export default function Content() {
     try {
       await apiFetch("/admin/courses", { method: "POST", body: JSON.stringify({ ...newCourse, price: +newCourse.price, grade: gradeId }) });
       setAddingCourse(null);
-      setNewCourse({ name: "", teacherName: "", price: "0", description: "" });
+      setNewCourse({ name: "", price: "0", description: "" });
       await refreshGrade(gradeId);
     } catch { alert("حدث خطأ"); }
   };
@@ -825,7 +899,6 @@ export default function Content() {
                     {addingCourse === grade.id ? (
                       <div className="mx-3 my-2 bg-black/50 border border-white/10 rounded-xl p-3 space-y-2">
                         <input value={newCourse.name} onChange={e => setNewCourse(c => ({ ...c, name: e.target.value }))} placeholder="اسم المادة *" className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white text-xs focus:outline-none focus:border-primary/50" />
-                        <input value={newCourse.teacherName} onChange={e => setNewCourse(c => ({ ...c, teacherName: e.target.value }))} placeholder="اسم المعلم" className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white text-xs focus:outline-none focus:border-primary/50" />
                         <input type="number" value={newCourse.price} onChange={e => setNewCourse(c => ({ ...c, price: e.target.value }))} placeholder="السعر الكلي" className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white text-xs focus:outline-none focus:border-primary/50" />
                         <input value={newCourse.description} onChange={e => setNewCourse(c => ({ ...c, description: e.target.value }))} placeholder="وصف قصير" className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white text-xs focus:outline-none focus:border-primary/50" />
                         <div className="flex gap-2">
@@ -851,7 +924,6 @@ export default function Content() {
                               {isCourseOpen ? <FolderOpen className="w-4 h-4 text-amber-400 shrink-0" /> : <Folder className="w-4 h-4 text-amber-400/60 shrink-0" />}
                               <div className="flex-1 min-w-0">
                                 <div className="text-sm font-bold text-slate-300 truncate">{course.name}</div>
-                                {course.teacherName && <div className="text-xs text-slate-600 truncate">{course.teacherName}</div>}
                               </div>
                               {loadingCourse === course.id ? <Loader2 className="w-3.5 h-3.5 text-slate-500 animate-spin" />
                                 : isCourseOpen ? <ChevronDown className="w-3.5 h-3.5 text-slate-500" /> : <ChevronLeft className="w-3.5 h-3.5 text-slate-500" />}
