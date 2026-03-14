@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/admin/"
+title = "برشامة بلس - لوحة التحكم"
+version = "1.0.0"
+id = "artifacts/brshama-admin"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+localPort = 21779
+name = "web"
+paths = ["/admin/"]
+
+[services.development]
+run = "pnpm --filter @workspace/brshama-admin run dev"
+
+[services.env]
+PORT = "21779"
+BASE_PATH = "/admin/"
+
+[services.production]
+build = ["pnpm", "--filter", "@workspace/brshama-admin", "run", "build"]
+publicDir = "artifacts/brshama-admin/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"

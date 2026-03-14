@@ -1,0 +1,36 @@
+import { Switch, Route, Router as WouterRouter } from "wouter";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { AdminAuthProvider } from "@/hooks/use-admin-auth";
+import Login from "@/pages/Login";
+import Dashboard from "@/pages/Dashboard";
+import Users from "@/pages/Users";
+import Payments from "@/pages/Payments";
+import Content from "@/pages/Content";
+import PaymentMethods from "@/pages/PaymentMethods";
+
+const queryClient = new QueryClient();
+
+function Router() {
+  return (
+    <Switch>
+      <Route path="/login" component={Login} />
+      <Route path="/" component={Dashboard} />
+      <Route path="/payments" component={Payments} />
+      <Route path="/users" component={Users} />
+      <Route path="/content" component={Content} />
+      <Route path="/payment-methods" component={PaymentMethods} />
+    </Switch>
+  );
+}
+
+export default function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <AdminAuthProvider>
+        <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
+          <Router />
+        </WouterRouter>
+      </AdminAuthProvider>
+    </QueryClientProvider>
+  );
+}
