@@ -7,13 +7,13 @@ import { authenticate, AuthRequest } from "../middlewares/authenticate.js";
 const router = Router();
 
 router.post("/onboarding", authenticate, async (req: AuthRequest, res) => {
-  const { fullName, birthDate, gender, governorate, grade, semester, phone } = req.body;
-  if (!fullName || !gender || !governorate || !grade || !semester || !phone) {
+  const { fullName, birthDate, gender, governorate, grade, phone } = req.body;
+  if (!fullName || !gender || !governorate || !grade || !phone) {
     return res.status(400).json({ error: "Bad Request", message: "All required fields must be provided" });
   }
 
   const [user] = await db.update(usersTable)
-    .set({ fullName, birthDate, gender, governorate, grade, semester, phone, onboardingCompleted: true })
+    .set({ fullName, birthDate, gender, governorate, grade, phone, onboardingCompleted: true })
     .where(eq(usersTable.id, req.user!.id))
     .returning();
 

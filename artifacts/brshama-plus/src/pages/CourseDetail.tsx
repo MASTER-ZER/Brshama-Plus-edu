@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useRoute, Link, useLocation } from "wouter";
-import { PlayCircle, Lock, CheckCircle, ChevronDown, ChevronRight, Calendar, Folder, BookOpen } from "lucide-react";
+import { PlayCircle, Lock, CheckCircle, ChevronDown, ChevronRight, Folder, BookOpen } from "lucide-react";
 import { useGetCourse } from "@workspace/api-client-react";
 import { useAuthHeaders } from "@/hooks/use-auth";
 import { StudentLayout } from "@/components/layout/StudentLayout";
@@ -155,8 +155,6 @@ export default function CourseDetail() {
   const [, params] = useRoute("/courses/:id");
   const courseId = parseInt(params?.id || "0");
   const headers = useAuthHeaders();
-  const [activeSemester, setActiveSemester] = useState<number>(1);
-
   const { data: course, isLoading } = useGetCourse(courseId, { ...headers, query: { enabled: !!courseId } });
 
   if (isLoading) return (
@@ -170,17 +168,11 @@ export default function CourseDetail() {
     </StudentLayout>
   );
 
-  // Get semesters from tree
-  const tree = (course as any).tree as TreeNode[] | undefined;
-  const hasSemesters = tree && tree.some(n => n.unitType === "semester");
-  const semesters = hasSemesters ? tree!.filter(n => n.unitType === "semester") : [];
-
-  // Months for active semester
-  const activeSemNode = semesters.find(s => s.semester === activeSemester);
-  const months = activeSemNode ? activeSemNode.children.filter(n => n.unitType === "month") : [];
-
-  // If no semester hierarchy, fall back to flat units view
-  const flatUnits = (course as any).units as any[] | undefined || [];
+  // Build months list — flatten semester nodes if present
+  const rawTree = (course as any).tree as TreeNode[] | undefined || [];
+  const months: TreeNode[] = rawTree.flatMap(n =>
+    n.unitType === "semester" ? n.children.filter(c => c.unitType === "month") : n.unitType === "month" ? [n] : []
+  );
 
   return (
     <StudentLayout>
@@ -218,63 +210,22 @@ export default function CourseDetail() {
           </div>
         </div>
 
-        {hasSemesters ? (
-          <>
-            {/* Semester Tabs */}
-            <div className="flex gap-3 mb-6">
-              {semesters.map(sem => (
-                <button
-                  key={sem.id}
-                  onClick={() => setActiveSemester(sem.semester ?? 1)}
-                  className={cn(
-                    "flex-1 py-3.5 px-6 rounded-2xl font-bold transition-all flex items-center justify-center gap-2 border",
-                    activeSemester === (sem.semester ?? 1)
-                      ? "bg-primary/30 border-primary text-white shadow-[0_0_20px_rgba(14,165,233,0.25)]"
-                      : "border-white/10 text-white/50 hover:text-white hover:border-white/30 bg-white/5"
-                  )}
-                >
-                  <Calendar className="w-4 h-4" />
-                  {sem.name}
-                </button>
-              ))}
-            </div>
-
-            {/* Month Cards */}
-            {months.length > 0 ? (
-              <div className="space-y-4">
-                {months.map(month => (
-                  <MonthCard key={month.id} month={month} courseId={courseId} />
-                ))}
-              </div>
-            ) : (
-              <div className="text-center text-white/40 py-16 glass-card rounded-2xl">
-                لا يوجد محتوى في هذا الفصل بعد
-              </div>
-            )}
-          </>
-        ) : (
-          /* Fallback: flat units view */
+        {/* Month Cards — direct listing (no semester tabs) */}
+        {months.length > 0 ? (
           <div className="space-y-4">
-            {flatUnits.map((unit: any) => (
-              <div key={unit.id} className="glass-card rounded-2xl overflow-hidden">
-                <div className="bg-black/20 px-5 py-4 border-b border-white/5 flex items-center justify-between">
-                  <h4 className="text-white font-bold text-lg">{unit.name}</h4>
-                  {!course.isSubscribed && unit.price > 0 && (
-                    <span className="text-accent font-bold">{formatEGP(unit.price)}</span>
-                  )}
-                </div>
-                <div className="p-2">
-                  {unit.lessons.map((lesson: any) => (
-                    <LessonRow key={lesson.id} lesson={lesson} accessible={course.isSubscribed || unit.isSubscribed} />
-                  ))}
-                </div>
-              </div>
+            {months.map(month => (
+              <MonthCard key={month.id} month={month} courseId={courseId} />
             ))}
+          </div>
+        ) : (
+          <div className="text-center text-white/40 py-16 glass-card rounded-2xl">
+            لا يوجد محتوى في هذه المادة بعد
           </div>
         )}
 
+
         {/* Purchase card (if not subscribed course-wide) */}
-        {!course.isSubscribed && !hasSemesters && (
+        {!course.isSubscribed && (
           <div className="glass-panel rounded-3xl p-6 mt-8">
             <div className="text-center">
               <span className="text-4xl font-extrabold text-accent">{formatEGP(course.price)}</span>

@@ -5,7 +5,7 @@ import {
   Video, Image as ImageIcon, ClipboardList, Trash2, Save,
   GraduationCap, FolderOpen, Folder, Edit2, Check, X,
   Upload, Clock, CheckSquare, Loader2, Play,
-  AlertCircle, GripVertical, Calendar, Package, DollarSign,
+  AlertCircle, GripVertical, Package, DollarSign,
   Eye, EyeOff, ChevronRight
 } from "lucide-react";
 
@@ -586,13 +586,11 @@ function TreeNodeRow({
   const indent = depth * 12;
 
   const typeIcon = () => {
-    if (node.unitType === "semester") return <Calendar className="w-3.5 h-3.5 text-blue-400 shrink-0" />;
     if (node.unitType === "month") return <Package className="w-3.5 h-3.5 text-accent shrink-0" />;
     return <Folder className="w-3.5 h-3.5 text-yellow-400/70 shrink-0" />;
   };
 
-  const canAddSemester = false; // semesters are top-level of course, added from course row
-  const canAddMonth = node.unitType === "semester";
+  const canAddMonth = false; // أقسام تُضاف من مستوى المادة مباشرةً
   const canAddFolder = node.unitType === "month" || node.unitType === "folder";
   const canAddLesson = node.unitType === "month" || node.unitType === "folder";
 
@@ -699,8 +697,8 @@ function TreeNodeRow({
 
         {/* Actions (visible on hover) */}
         <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 shrink-0">
-          {node.unitType === "semester" && (
-            <button onClick={toggleVisibility} className={`p-1 ${node.isVisible ? "text-slate-500 hover:text-white" : "text-blue-400"}`} title="إخفاء/إظهار">
+          {node.unitType === "month" && (
+            <button onClick={toggleVisibility} className={`p-1 ${node.isVisible ? "text-slate-500 hover:text-white" : "text-accent"}`} title="إخفاء/إظهار">
               {node.isVisible ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
             </button>
           )}
@@ -790,9 +788,10 @@ export default function Content() {
   const [addingCourse, setAddingCourse] = useState<string | null>(null);
   const [newCourse, setNewCourse] = useState({ name: "", price: "0", description: "" });
 
-  // Semester creation
-  const [addingSemester, setAddingSemester] = useState<number | null>(null);
-  const [semesterNum, setSemesterNum] = useState<1 | 2>(1);
+  // Direct month (قسم) creation under course
+  const [addingDirectMonth, setAddingDirectMonth] = useState<number | null>(null);
+  const [directMonthName, setDirectMonthName] = useState("");
+  const [directMonthPrice, setDirectMonthPrice] = useState("0");
 
   const toggleGrade = async (gradeId: string) => {
     const next = new Set(expandedGrades);
@@ -820,7 +819,10 @@ export default function Content() {
     setLoadingCourse(courseId);
     try {
       const data = await apiFetch(`/admin/courses/${courseId}/full`);
-      setCourseTree(prev => ({ ...prev, [courseId]: data.tree || [] }));
+      // Flatten semester nodes — show their children (أقسام) directly
+      const rawTree: TreeNode[] = data.tree || [];
+      const flatTree = rawTree.flatMap(n => n.unitType === "semester" ? n.children : [n]);
+      setCourseTree(prev => ({ ...prev, [courseId]: flatTree }));
     } catch { }
     setLoadingCourse(null);
   };
@@ -856,13 +858,15 @@ export default function Content() {
     if (expandedCourse === courseId) setExpandedCourse(null);
   };
 
-  const createSemester = async (courseId: number) => {
-    const semName = `الفصل ${semesterNum === 1 ? "الأول" : "الثاني"}`;
+  const createDirectMonth = async (courseId: number) => {
+    if (!directMonthName.trim()) return;
     await apiFetch("/admin/units", {
       method: "POST",
-      body: JSON.stringify({ courseId, unitType: "semester", name: semName, semester: semesterNum, orderIndex: semesterNum - 1 }),
+      body: JSON.stringify({ courseId, parentId: null, unitType: "month", name: directMonthName.trim(), price: parseFloat(directMonthPrice) || 0, orderIndex: 0 }),
     });
-    setAddingSemester(null);
+    setAddingDirectMonth(null);
+    setDirectMonthName("");
+    setDirectMonthPrice("0");
     await refreshCourse(courseId);
   };
 
@@ -935,27 +939,26 @@ export default function Content() {
 
                           {isCourseOpen && (
                             <div className="border-r-2 border-amber-400/20 mr-6">
-                              {/* Add Semester */}
-                              {addingSemester === course.id ? (
-                                <div className="mx-2 my-1.5 bg-black/50 border border-blue-400/20 rounded-xl p-3 space-y-2">
-                                  <p className="text-blue-400 text-xs font-bold">إضافة فصل دراسي</p>
+                              {/* Add قسم directly under course */}
+                              {addingDirectMonth === course.id ? (
+                                <div className="mx-2 my-1.5 bg-black/50 border border-accent/20 rounded-xl p-3 space-y-2">
+                                  <p className="text-accent text-xs font-bold">إضافة قسم جديد</p>
+                                  <input value={directMonthName} onChange={e => setDirectMonthName(e.target.value)}
+                                    placeholder="اسم القسم *" autoFocus
+                                    onKeyDown={e => e.key === "Enter" && createDirectMonth(course.id)}
+                                    className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white text-xs focus:outline-none focus:border-accent/50" />
+                                  <input type="number" value={directMonthPrice} onChange={e => setDirectMonthPrice(e.target.value)}
+                                    placeholder="السعر (0 = مجاني)"
+                                    className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white text-xs focus:outline-none focus:border-accent/50" />
                                   <div className="flex gap-2">
-                                    {([1, 2] as const).map(n => (
-                                      <button key={n} onClick={() => setSemesterNum(n)}
-                                        className={`flex-1 py-2 rounded-lg text-xs font-bold border transition-all ${semesterNum === n ? "bg-blue-500/20 border-blue-400 text-blue-300" : "border-white/10 text-slate-400"}`}>
-                                        {n === 1 ? "الأول" : "الثاني"}
-                                      </button>
-                                    ))}
-                                  </div>
-                                  <div className="flex gap-2">
-                                    <button onClick={() => createSemester(course.id)} className="flex-1 bg-blue-600 text-white py-1.5 rounded-lg text-xs font-bold">إضافة</button>
-                                    <button onClick={() => setAddingSemester(null)} className="flex-1 bg-white/5 text-slate-400 py-1.5 rounded-lg text-xs">إلغاء</button>
+                                    <button onClick={() => createDirectMonth(course.id)} className="flex-1 bg-accent text-black font-bold py-1.5 rounded-lg text-xs">إضافة</button>
+                                    <button onClick={() => { setAddingDirectMonth(null); setDirectMonthName(""); setDirectMonthPrice("0"); }} className="flex-1 bg-white/5 text-slate-400 py-1.5 rounded-lg text-xs">إلغاء</button>
                                   </div>
                                 </div>
                               ) : (
-                                <button onClick={() => { setAddingSemester(course.id); setSemesterNum(1); }}
-                                  className="w-full flex items-center gap-2 px-4 py-1.5 text-xs text-blue-400/60 hover:text-blue-400 hover:bg-blue-400/5 transition-colors">
-                                  <Calendar className="w-3 h-3" /> إضافة فصل دراسي
+                                <button onClick={() => { setAddingDirectMonth(course.id); setDirectMonthName(""); }}
+                                  className="w-full flex items-center gap-2 px-4 py-1.5 text-xs text-accent/60 hover:text-accent hover:bg-accent/5 transition-colors">
+                                  <Plus className="w-3 h-3" /> إضافة قسم
                                 </button>
                               )}
 
@@ -996,7 +999,7 @@ export default function Content() {
           <div className="flex-1 flex flex-col items-center justify-center bg-[#080810] text-slate-600">
             <BookOpen className="w-16 h-16 mb-4 opacity-20" />
             <p className="font-bold text-lg opacity-40">اختر درساً من الشجرة لتعديله</p>
-            <p className="text-sm opacity-30 mt-1">الصف ← المادة ← الفصل ← الشهر ← الدرس</p>
+            <p className="text-sm opacity-30 mt-1">الصف ← المادة ← القسم ← الوحدة ← الدرس</p>
           </div>
         )}
       </div>
