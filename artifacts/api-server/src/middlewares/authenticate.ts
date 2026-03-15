@@ -5,7 +5,7 @@ import { usersTable } from "@workspace/db/schema";
 import { eq } from "drizzle-orm";
 
 export interface AuthRequest extends Request {
-  user?: { id: number; role: string; isBanned: boolean };
+  user?: { id: number; role: string; isBanned: boolean; banReason?: string | null };
 }
 
 export async function authenticate(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
@@ -34,6 +34,27 @@ export async function authenticate(req: AuthRequest, res: Response, next: NextFu
   }
 
   req.user = { id: user.id, role: user.role, isBanned: user.isBanned };
+  next();
+}
+
+export async function authenticateAllowBanned(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
+  const authHeader = req.headers.authorization;
+  if (!authHeader?.startsWith("Bearer ")) {
+    res.status(401).json({ error: "Unauthorized", message: "No token provided" });
+    return;
+  }
+  const token = authHeader.slice(7);
+  const payload = verifyToken(token);
+  if (!payload) {
+    res.status(401).json({ error: "Unauthorized", message: "Invalid or expired token" });
+    return;
+  }
+  const [user] = await db.select().from(usersTable).where(eq(usersTable.id, payload.userId));
+  if (!user) {
+    res.status(401).json({ error: "Unauthorized", message: "User not found" });
+    return;
+  }
+  req.user = { id: user.id, role: user.role, isBanned: user.isBanned, banReason: (user as any).banReason ?? null };
   next();
 }
 

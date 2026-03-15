@@ -10,6 +10,7 @@ export const usersTable = pgTable("users", {
   profilePhoto: text("profile_photo"),
   role: text("role").notNull().default("student"),
   isBanned: boolean("is_banned").notNull().default(false),
+  banReason: text("ban_reason"),
   onboardingCompleted: boolean("onboarding_completed").notNull().default(false),
   fullName: text("full_name"),
   birthDate: text("birth_date"),

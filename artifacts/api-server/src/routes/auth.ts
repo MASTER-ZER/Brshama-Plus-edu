@@ -3,7 +3,7 @@ import { db } from "@workspace/db";
 import { usersTable } from "@workspace/db/schema";
 import { eq, or } from "drizzle-orm";
 import { generateToken, verifyPassword } from "../lib/auth.js";
-import { authenticate, AuthRequest } from "../middlewares/authenticate.js";
+import { authenticate, authenticateAllowBanned, AuthRequest } from "../middlewares/authenticate.js";
 import { OAuth2Client } from "google-auth-library";
 
 const GOOGLE_CLIENT_ID = "88790689864-vh31oqjca7r6c13lt14ctp5oav2225gn.apps.googleusercontent.com";
@@ -203,7 +203,7 @@ router.post("/logout", (_req, res) => {
   return res.json({ success: true, message: "Logged out" });
 });
 
-router.get("/me", authenticate, async (req: AuthRequest, res) => {
+router.get("/me", authenticateAllowBanned, async (req: AuthRequest, res) => {
   const [user] = await db.select().from(usersTable).where(eq(usersTable.id, req.user!.id));
   if (!user) return res.status(401).json({ error: "Unauthorized" });
   return res.json({
@@ -212,6 +212,7 @@ router.get("/me", authenticate, async (req: AuthRequest, res) => {
     role: user.role,
     onboardingCompleted: user.onboardingCompleted,
     isBanned: user.isBanned,
+    banReason: (user as any).banReason ?? null,
     fullName: user.fullName,
     grade: user.grade,
     semester: user.semester,

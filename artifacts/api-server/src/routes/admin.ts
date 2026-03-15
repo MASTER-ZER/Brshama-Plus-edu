@@ -85,12 +85,13 @@ router.get("/users", async (req: AuthRequest, res) => {
 });
 
 router.post("/users/:userId/ban", async (req, res) => {
-  await db.update(usersTable).set({ isBanned: true }).where(eq(usersTable.id, parseInt(req.params.userId as string)));
+  const { reason } = req.body;
+  await db.update(usersTable).set({ isBanned: true, banReason: reason || null } as any).where(eq(usersTable.id, parseInt(req.params.userId as string)));
   return res.json({ success: true, message: "User banned" });
 });
 
 router.post("/users/:userId/unban", async (req, res) => {
-  await db.update(usersTable).set({ isBanned: false }).where(eq(usersTable.id, parseInt(req.params.userId as string)));
+  await db.update(usersTable).set({ isBanned: false, banReason: null } as any).where(eq(usersTable.id, parseInt(req.params.userId as string)));
   return res.json({ success: true, message: "User unbanned" });
 });
 

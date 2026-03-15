@@ -1,10 +1,9 @@
-import { ReactNode, useEffect, useRef } from "react";
+import { ReactNode, useEffect } from "react";
 import { Link, useLocation } from "wouter";
-import { LogOut, Sun, Moon, Flame, User } from "lucide-react";
+import { LogOut, User, ShieldX } from "lucide-react";
 import { useAuth, useAuthHeaders } from "@/hooks/use-auth";
 import { useGetCurrentUser } from "@workspace/api-client-react";
 import { cn } from "@/lib/utils";
-import { useTheme } from "next-themes";
 
 /* ── Rank helper ───────────────────────────────────────────────── */
 function getRank(xp: number): { label: string; cls: string; color: string } {
@@ -107,12 +106,55 @@ function RankAvatar({ photoUrl, xp }: { photoUrl?: string; xp?: number }) {
   );
 }
 
+/* ── Ban Screen ────────────────────────────────────────────────── */
+function BanScreen({ reason }: { reason?: string | null }) {
+  return (
+    <div className="fixed inset-0 z-[9999] flex flex-col items-center justify-center" dir="rtl">
+      <MeshBackground />
+      <div className="relative z-10 max-w-md w-full mx-4">
+        {/* Red glow */}
+        <div className="absolute inset-0 rounded-3xl blur-3xl opacity-40"
+          style={{ background: "radial-gradient(circle, #ef4444 0%, transparent 70%)" }} />
+
+        <div className="relative bg-red-950/60 border-2 border-red-500/60 rounded-3xl p-8 text-center space-y-5 shadow-2xl"
+          style={{ backdropFilter: "blur(24px)" }}>
+
+          {/* Icon */}
+          <div className="w-20 h-20 rounded-full bg-red-500/20 border-2 border-red-500/40 flex items-center justify-center mx-auto"
+            style={{ boxShadow: "0 0 40px rgba(239,68,68,0.5)" }}>
+            <ShieldX className="w-10 h-10 text-red-400" />
+          </div>
+
+          {/* Title */}
+          <div>
+            <h1 className="text-2xl font-black text-white mb-2">تم حظر حسابك</h1>
+            <div className="h-0.5 w-20 bg-red-500/40 rounded-full mx-auto" />
+          </div>
+
+          {/* Reason */}
+          {reason ? (
+            <div className="bg-black/30 border border-red-500/20 rounded-2xl p-4">
+              <p className="text-red-300/80 text-xs font-bold mb-1 uppercase tracking-widest">سبب الحظر</p>
+              <p className="text-white text-sm leading-relaxed">{reason}</p>
+            </div>
+          ) : (
+            <p className="text-white/50 text-sm">تواصل مع الإدارة لمعرفة سبب الحظر.</p>
+          )}
+
+          <p className="text-white/40 text-xs">
+            للاستفسار أو الاعتراض، تواصل مع الدعم الفني
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* ── Main Layout ───────────────────────────────────────────────── */
 export function StudentLayout({ children, hideNav = false }: { children: ReactNode; hideNav?: boolean }) {
   const [, setLocation] = useLocation();
   const { token, logout, setUser } = useAuth();
   const headers = useAuthHeaders();
-  const { theme, setTheme } = useTheme();
 
   const { data: user, isLoading, isError } = useGetCurrentUser({
     query: { enabled: !!token, retry: false },
@@ -123,7 +165,8 @@ export function StudentLayout({ children, hideNav = false }: { children: ReactNo
     if (isError || (!token && !isLoading)) logout();
     if (user) {
       setUser(user);
-      if (!user.onboardingCompleted && window.location.pathname !== "/onboarding") {
+      const banned = (user as any).isBanned;
+      if (!banned && !user.onboardingCompleted && window.location.pathname !== "/onboarding") {
         setLocation("/onboarding");
       }
     }
@@ -146,7 +189,13 @@ export function StudentLayout({ children, hideNav = false }: { children: ReactNo
 
   const profilePhoto = (user as any)?.profilePhoto;
   const xp = (user as any)?.xp ?? 0;
-  const streak = (user as any)?.streak ?? 3; // default for display
+  const streak = (user as any)?.streak ?? 3;
+  const isBanned = (user as any)?.isBanned ?? false;
+  const banReason = (user as any)?.banReason ?? null;
+
+  if (isBanned) {
+    return <BanScreen reason={banReason} />;
+  }
 
   return (
     <div className="min-h-screen relative flex flex-col font-sans" dir="rtl">
@@ -189,13 +238,6 @@ export function StudentLayout({ children, hideNav = false }: { children: ReactNo
             {/* Right actions */}
             <div className="flex items-center gap-3">
               <StreakBadge streak={streak} />
-
-              <button
-                onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-                className="p-2 rounded-xl text-white/50 hover:text-white hover:bg-white/10 transition-all"
-              >
-                {theme === "dark" ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-              </button>
 
               <div className="w-px h-6 bg-white/10" />
 
