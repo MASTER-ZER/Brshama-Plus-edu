@@ -14,6 +14,7 @@ import {
   Shield,
   Sun,
   Moon,
+  Tag,
 } from "lucide-react";
 import { useState } from "react";
 import { useTheme } from "next-themes";
@@ -24,6 +25,7 @@ const NAV = [
   { href: "/users", label: "الطلاب", icon: Users },
   { href: "/content", label: "إدارة المحتوى", icon: BookOpen },
   { href: "/competitions", label: "المسابقات", icon: Trophy },
+  { href: "/coupons", label: "كوبونات الخصم", icon: Tag },
   { href: "/payment-methods", label: "طرق الدفع", icon: Wallet },
   { href: "/admins", label: "المشرفين", icon: Shield },
 ];

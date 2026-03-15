@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
-import { paymentMethodsTable, paymentRequestsTable, subscriptionsTable, coursesTable, usersTable } from "@workspace/db/schema";
+import { paymentMethodsTable, paymentRequestsTable, subscriptionsTable, coursesTable, usersTable, couponsTable } from "@workspace/db/schema";
 import { eq, and } from "drizzle-orm";
 import { authenticate, AuthRequest } from "../middlewares/authenticate.js";
 import { TG } from "../lib/telegram.js";
@@ -15,8 +15,22 @@ router.get("/methods", async (_req, res) => {
   return res.json(methods);
 });
 
+// Validate coupon code (public, requires auth)
+router.post("/validate-coupon", authenticate, async (req: AuthRequest, res) => {
+  const { code } = req.body;
+  if (!code) return res.status(400).json({ error: "الكود مطلوب" });
+
+  const [coupon] = await db.select().from(couponsTable).where(eq(couponsTable.code, code.toUpperCase().trim()));
+  if (!coupon) return res.status(404).json({ error: "كود الخصم غير صحيح" });
+  if (!coupon.isActive) return res.status(400).json({ error: "كود الخصم غير فعال" });
+  if (coupon.maxUses !== null && coupon.usedCount >= coupon.maxUses) return res.status(400).json({ error: "تم استنفاذ عدد استخدامات هذا الكود" });
+  if (coupon.expiresAt && new Date() > new Date(coupon.expiresAt)) return res.status(400).json({ error: "انتهت صلاحية كود الخصم" });
+
+  return res.json({ discountPercent: coupon.discountPercent, code: coupon.code });
+});
+
 router.post("/request", authenticate, async (req: AuthRequest, res) => {
-  const { courseId, paymentMethodId } = req.body;
+  const { courseId, paymentMethodId, couponCode } = req.body;
   if (!courseId || !paymentMethodId) {
     return res.status(400).json({ error: "Bad Request", message: "courseId and paymentMethodId are required" });
   }
@@ -26,6 +40,20 @@ router.post("/request", authenticate, async (req: AuthRequest, res) => {
 
   const [method] = await db.select().from(paymentMethodsTable).where(eq(paymentMethodsTable.id, parseInt(paymentMethodId)));
   if (!method) return res.status(404).json({ error: "Not Found", message: "Payment method not found" });
+
+  // Validate coupon if provided
+  let discountPercent = 0;
+  let validCouponCode: string | null = null;
+  if (couponCode) {
+    const [coupon] = await db.select().from(couponsTable).where(eq(couponsTable.code, couponCode.toUpperCase().trim()));
+    if (coupon && coupon.isActive && (coupon.maxUses === null || coupon.usedCount < coupon.maxUses) && (!coupon.expiresAt || new Date() <= new Date(coupon.expiresAt))) {
+      discountPercent = coupon.discountPercent;
+      validCouponCode = coupon.code;
+    }
+  }
+
+  const originalPrice = parseFloat(course.price);
+  const finalAmount = originalPrice * (1 - discountPercent / 100);
 
   const [existing] = await db.select().from(paymentRequestsTable)
     .where(and(
@@ -38,23 +66,36 @@ router.post("/request", authenticate, async (req: AuthRequest, res) => {
     return res.json({
       id: existing.id,
       paymentMethod: method,
-      amount: parseFloat(course.price),
+      amount: finalAmount,
+      originalAmount: originalPrice,
+      discountPercent,
       courseName: course.name,
     });
+  }
+
+  // If 100% discount → auto-approve as free
+  if (discountPercent === 100 && validCouponCode) {
+    await db.update(couponsTable).set({ usedCount: (await db.select().from(couponsTable).where(eq(couponsTable.code, validCouponCode)))[0].usedCount + 1 }).where(eq(couponsTable.code, validCouponCode));
+    await db.insert(subscriptionsTable).values({ userId: req.user!.id, courseId: parseInt(courseId), isActive: true });
+    return res.status(201).json({ id: -1, freeEnrollment: true, courseName: course.name });
   }
 
   const [request] = await db.insert(paymentRequestsTable).values({
     userId: req.user!.id,
     courseId: parseInt(courseId),
     paymentMethodId: parseInt(paymentMethodId),
-    amount: course.price,
+    amount: String(Math.ceil(finalAmount)),
     status: "pending",
-  }).returning();
+    couponCode: validCouponCode,
+    discountPercent,
+  } as any).returning();
 
   return res.status(201).json({
     id: request.id,
     paymentMethod: method,
-    amount: parseFloat(course.price),
+    amount: finalAmount,
+    originalAmount: originalPrice,
+    discountPercent,
     courseName: course.name,
   });
 });
@@ -80,11 +121,17 @@ router.post("/confirm", authenticate, upload.single("screenshot"), async (req: A
   }
 
   await db.update(paymentRequestsTable)
-    .set({ senderPhone, screenshotUrl: base64Data, status: "awaiting_review", updatedAt: new Date() })
+    .set({ senderPhone, screenshotUrl: base64Data, status: "awaiting_review", updatedAt: new Date() } as any)
     .where(and(
       eq(paymentRequestsTable.id, parseInt(paymentRequestId)),
       eq(paymentRequestsTable.userId, req.user!.id)
     ));
+
+  // Increment coupon usage
+  if ((payReq as any).couponCode) {
+    const [coupon] = await db.select().from(couponsTable).where(eq(couponsTable.code, (payReq as any).couponCode));
+    if (coupon) await db.update(couponsTable).set({ usedCount: coupon.usedCount + 1 }).where(eq(couponsTable.id, coupon.id));
+  }
 
   const [course] = await db.select().from(coursesTable).where(eq(coursesTable.id, payReq.courseId));
   const [method] = await db.select().from(paymentMethodsTable).where(eq(paymentMethodsTable.id, payReq.paymentMethodId));

@@ -3,9 +3,9 @@ import { db } from "@workspace/db";
 import {
   usersTable, coursesTable, unitsTable, lessonsTable, slidesTable,
   quizzesTable, questionsTable, quizAttemptsTable,
-  paymentRequestsTable, paymentMethodsTable, subscriptionsTable
+  paymentRequestsTable, paymentMethodsTable, subscriptionsTable, couponsTable
 } from "@workspace/db/schema";
-import { eq, and, sql, gte, count, ne } from "drizzle-orm";
+import { eq, and, sql, gte, count, ne, lt } from "drizzle-orm";
 import { authenticate, requireAdmin, AuthRequest } from "../middlewares/authenticate.js";
 import { hashPassword } from "../lib/auth.js";
 import { TG } from "../lib/telegram.js";
@@ -614,6 +614,45 @@ router.delete("/admins/:adminId", async (req: AuthRequest, res) => {
   const adminId = parseInt(req.params.adminId as string);
   if (adminId === req.user!.id) return res.status(400).json({ error: "لا يمكنك حذف حسابك الخاص" });
   await db.delete(usersTable).where(and(eq(usersTable.id, adminId), eq(usersTable.role, "admin")));
+  return res.json({ success: true });
+});
+
+// ── Coupons CRUD ──────────────────────────────────────────────────────────────
+router.get("/coupons", async (_req, res) => {
+  const coupons = await db.select().from(couponsTable).orderBy(couponsTable.createdAt);
+  return res.json(coupons);
+});
+
+router.post("/coupons", async (req, res) => {
+  const { code, discountPercent, maxUses, expiresAt } = req.body;
+  if (!code || !discountPercent) return res.status(400).json({ error: "الكود ونسبة الخصم مطلوبان" });
+  const [existing] = await db.select().from(couponsTable).where(eq(couponsTable.code, code.toUpperCase().trim()));
+  if (existing) return res.status(400).json({ error: "الكود موجود بالفعل" });
+  const [coupon] = await db.insert(couponsTable).values({
+    code: code.toUpperCase().trim(),
+    discountPercent: parseInt(discountPercent),
+    maxUses: maxUses ? parseInt(maxUses) : null,
+    expiresAt: expiresAt ? new Date(expiresAt) : null,
+    isActive: true,
+  }).returning();
+  return res.status(201).json(coupon);
+});
+
+router.put("/coupons/:id", async (req, res) => {
+  const id = parseInt(req.params.id as string);
+  const { code, discountPercent, maxUses, expiresAt, isActive } = req.body;
+  const [coupon] = await db.update(couponsTable).set({
+    ...(code && { code: code.toUpperCase().trim() }),
+    ...(discountPercent !== undefined && { discountPercent: parseInt(discountPercent) }),
+    ...(maxUses !== undefined && { maxUses: maxUses ? parseInt(maxUses) : null }),
+    ...(expiresAt !== undefined && { expiresAt: expiresAt ? new Date(expiresAt) : null }),
+    ...(isActive !== undefined && { isActive }),
+  }).where(eq(couponsTable.id, id)).returning();
+  return res.json(coupon);
+});
+
+router.delete("/coupons/:id", async (req, res) => {
+  await db.delete(couponsTable).where(eq(couponsTable.id, parseInt(req.params.id as string)));
   return res.json({ success: true });
 });
 
