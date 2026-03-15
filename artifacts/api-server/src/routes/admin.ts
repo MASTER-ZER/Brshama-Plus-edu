@@ -209,16 +209,16 @@ router.get("/courses", async (req, res) => {
     price: parseFloat(c.price),
     grade: c.grade,
     thumbnailUrl: c.thumbnailUrl,
-    teacherName: c.teacherName,
+    isLocked: c.isLocked,
     lessonsCount: lessons.filter(l => unitIds.get(l.unitId) === c.id).length,
     isSubscribed: false,
   })));
 });
 
 router.post("/courses", async (req, res) => {
-  const { name, description, price, grade, teacherName, thumbnailUrl } = req.body;
+  const { name, description, price, grade, thumbnailUrl } = req.body;
   const [course] = await db.insert(coursesTable).values({
-    name, description, price: String(price), grade, teacherName, thumbnailUrl,
+    name, description: description || "", price: String(price || 0), grade, thumbnailUrl,
   }).returning();
   return res.status(201).json({
     id: course.id,
@@ -227,16 +227,16 @@ router.post("/courses", async (req, res) => {
     price: parseFloat(course.price),
     grade: course.grade,
     thumbnailUrl: course.thumbnailUrl,
-    teacherName: course.teacherName,
+    isLocked: course.isLocked,
     lessonsCount: 0,
     isSubscribed: false,
   });
 });
 
 router.put("/courses/:courseId", async (req, res) => {
-  const { name, description, price, grade, teacherName, thumbnailUrl } = req.body;
+  const { name, description, price, grade, thumbnailUrl } = req.body;
   const [course] = await db.update(coursesTable)
-    .set({ name, description, price: String(price), grade, teacherName, thumbnailUrl })
+    .set({ name, description, price: String(price), grade, thumbnailUrl })
     .where(eq(coursesTable.id, parseInt(req.params.courseId)))
     .returning();
   return res.json({
@@ -246,10 +246,21 @@ router.put("/courses/:courseId", async (req, res) => {
     price: parseFloat(course.price),
     grade: course.grade,
     thumbnailUrl: course.thumbnailUrl,
-    teacherName: course.teacherName,
+    isLocked: course.isLocked,
     lessonsCount: 0,
     isSubscribed: false,
   });
+});
+
+router.patch("/courses/:courseId/toggle-lock", async (req, res) => {
+  const courseId = parseInt(req.params.courseId);
+  const [current] = await db.select({ isLocked: coursesTable.isLocked }).from(coursesTable).where(eq(coursesTable.id, courseId));
+  if (!current) return res.status(404).json({ error: "Not Found" });
+  const [updated] = await db.update(coursesTable)
+    .set({ isLocked: !current.isLocked })
+    .where(eq(coursesTable.id, courseId))
+    .returning();
+  return res.json({ id: updated.id, isLocked: updated.isLocked });
 });
 
 router.delete("/courses/:courseId", async (req, res) => {

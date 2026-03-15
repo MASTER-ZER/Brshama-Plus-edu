@@ -11,9 +11,9 @@ router.get("/", authenticate, async (req: AuthRequest, res) => {
 
   let courses;
   if (grade) {
-    courses = await db.select().from(coursesTable).where(eq(coursesTable.grade, grade));
+    courses = await db.select().from(coursesTable).where(and(eq(coursesTable.grade, grade), eq(coursesTable.isLocked, false)));
   } else {
-    courses = await db.select().from(coursesTable);
+    courses = await db.select().from(coursesTable).where(eq(coursesTable.isLocked, false));
   }
 
   const userSubs = await db.select().from(subscriptionsTable)
@@ -44,7 +44,7 @@ router.get("/", authenticate, async (req: AuthRequest, res) => {
 
 router.get("/:courseId", authenticate, async (req: AuthRequest, res) => {
   const courseId = parseInt(req.params.courseId);
-  const [course] = await db.select().from(coursesTable).where(eq(coursesTable.id, courseId));
+  const [course] = await db.select().from(coursesTable).where(and(eq(coursesTable.id, courseId), eq(coursesTable.isLocked, false)));
   if (!course) return res.status(404).json({ error: "Not Found", message: "Course not found" });
 
   const [sub] = await db.select().from(subscriptionsTable)

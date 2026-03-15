@@ -10,6 +10,7 @@ export const coursesTable = pgTable("courses", {
   grade: text("grade").notNull(),
   teacherName: text("teacher_name"),
   thumbnailUrl: text("thumbnail_url"),
+  isLocked: boolean("is_locked").notNull().default(false),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

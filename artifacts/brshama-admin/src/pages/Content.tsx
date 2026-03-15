@@ -6,7 +6,7 @@ import {
   Video, Image as ImageIcon, ClipboardList, Trash2, Save,
   GraduationCap, FolderOpen, Folder, Edit2, Check, X,
   Upload, RefreshCw, Clock, CheckSquare, Loader2, Play,
-  AlertCircle, GripVertical, Zap
+  AlertCircle, GripVertical, Zap, Lock, LockOpen
 } from "lucide-react";
 
 const GRADES = [
@@ -31,7 +31,7 @@ type LessonDetail = {
 };
 type LessonBrief = { id: number; title: string; hasQuiz: boolean; videoUrl?: string };
 type Unit = { id: number; name: string; orderIndex: number; lessons: LessonBrief[] };
-type Course = { id: number; name: string; grade: string; teacherName?: string; price: number; thumbnailUrl?: string };
+type Course = { id: number; name: string; grade: string; price: number; thumbnailUrl?: string; isLocked: boolean };
 
 function apiHeaders() {
   const t = localStorage.getItem("admin_token");
@@ -545,7 +545,8 @@ export default function Content() {
 
   // Create state
   const [addingCourse, setAddingCourse] = useState<string | null>(null);
-  const [newCourse, setNewCourse] = useState({ name: "", teacherName: "", price: "0", description: "" });
+  const [newCourse, setNewCourse] = useState({ name: "", price: "0", description: "" });
+  const [togglingLock, setTogglingLock] = useState<number | null>(null);
   const [addingUnit, setAddingUnit] = useState<number | null>(null);
   const [newUnitName, setNewUnitName] = useState("");
   const [addingLesson, setAddingLesson] = useState<number | null>(null);
@@ -606,9 +607,21 @@ export default function Content() {
         body: JSON.stringify({ ...newCourse, price: +newCourse.price, grade: gradeId }),
       });
       setAddingCourse(null);
-      setNewCourse({ name: "", teacherName: "", price: "0", description: "" });
+      setNewCourse({ name: "", price: "0", description: "" });
       await refreshGrade(gradeId);
     } catch { alert("حدث خطأ"); }
+  };
+
+  const toggleCourseLock = async (courseId: number, gradeId: string) => {
+    setTogglingLock(courseId);
+    try {
+      const data = await apiFetch(`/admin/courses/${courseId}/toggle-lock`, { method: "PATCH" });
+      setCourses(prev => ({
+        ...prev,
+        [gradeId]: (prev[gradeId] || []).map(c => c.id === courseId ? { ...c, isLocked: data.isLocked } : c),
+      }));
+    } catch { alert("حدث خطأ"); }
+    setTogglingLock(null);
   };
 
   const deleteCourse = async (courseId: number, gradeId: string) => {
@@ -693,9 +706,8 @@ export default function Content() {
                     {addingCourse === grade.id ? (
                       <div className="mx-3 my-2 bg-black/50 border border-white/10 rounded-xl p-3 space-y-2">
                         <input value={newCourse.name} onChange={e => setNewCourse(c => ({ ...c, name: e.target.value }))} placeholder="اسم المادة" className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white text-xs focus:outline-none focus:border-primary/50" />
-                        <input value={newCourse.teacherName} onChange={e => setNewCourse(c => ({ ...c, teacherName: e.target.value }))} placeholder="اسم المعلم" className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white text-xs focus:outline-none focus:border-primary/50" />
                         <input type="number" value={newCourse.price} onChange={e => setNewCourse(c => ({ ...c, price: e.target.value }))} placeholder="السعر" className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white text-xs focus:outline-none focus:border-primary/50" />
-                        <input value={newCourse.description} onChange={e => setNewCourse(c => ({ ...c, description: e.target.value }))} placeholder="وصف المادة" className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white text-xs focus:outline-none focus:border-primary/50" />
+                        <input value={newCourse.description} onChange={e => setNewCourse(c => ({ ...c, description: e.target.value }))} placeholder="وصف المادة (اختياري)" className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white text-xs focus:outline-none focus:border-primary/50" />
                         <div className="flex gap-2">
                           <button onClick={() => createCourse(grade.id)} className="flex-1 bg-primary text-white py-1.5 rounded-lg text-xs font-bold">حفظ</button>
                           <button onClick={() => setAddingCourse(null)} className="flex-1 bg-white/5 text-slate-400 py-1.5 rounded-lg text-xs">إلغاء</button>
@@ -716,18 +728,38 @@ export default function Content() {
                       return (
                         <div key={course.id}>
                           {/* Course Row */}
-                          <div className="flex items-center gap-1 pr-2 group hover:bg-white/[0.03]">
+                          <div className={`flex items-center gap-1 pr-2 group hover:bg-white/[0.03] ${course.isLocked ? "opacity-60" : ""}`}>
                             <button onClick={() => toggleCourse(course.id)} className="flex-1 flex items-center gap-2 px-3 py-2.5 text-right">
-                              {isCourseOpen ? <FolderOpen className="w-4 h-4 text-amber-400 shrink-0" /> : <Folder className="w-4 h-4 text-amber-400/60 shrink-0" />}
+                              {course.isLocked
+                                ? <Lock className="w-4 h-4 text-red-400/80 shrink-0" />
+                                : isCourseOpen
+                                  ? <FolderOpen className="w-4 h-4 text-amber-400 shrink-0" />
+                                  : <Folder className="w-4 h-4 text-amber-400/60 shrink-0" />
+                              }
                               <div className="flex-1 min-w-0">
                                 <div className="text-sm font-bold text-slate-300 truncate">{course.name}</div>
-                                {course.teacherName && <div className="text-xs text-slate-600 truncate">{course.teacherName}</div>}
+                                {course.isLocked && <div className="text-[10px] text-red-400/70">مخفية عن الطلاب</div>}
                               </div>
                               {loadingCourse === course.id ? <Loader2 className="w-3.5 h-3.5 text-slate-500 animate-spin" /> : isCourseOpen ? <ChevronDown className="w-3.5 h-3.5 text-slate-500" /> : <ChevronLeft className="w-3.5 h-3.5 text-slate-500" />}
                             </button>
-                            <button onClick={() => deleteCourse(course.id, grade.id)} className="opacity-0 group-hover:opacity-100 text-red-500/50 hover:text-red-500 p-1 transition-all">
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 transition-all">
+                              <button
+                                onClick={e => { e.stopPropagation(); toggleCourseLock(course.id, grade.id); }}
+                                disabled={togglingLock === course.id}
+                                title={course.isLocked ? "فتح المادة للطلاب" : "إخفاء المادة عن الطلاب"}
+                                className={`p-1 transition-all ${course.isLocked ? "text-green-400/70 hover:text-green-400" : "text-amber-400/70 hover:text-amber-400"}`}
+                              >
+                                {togglingLock === course.id
+                                  ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  : course.isLocked
+                                    ? <LockOpen className="w-3.5 h-3.5" />
+                                    : <Lock className="w-3.5 h-3.5" />
+                                }
+                              </button>
+                              <button onClick={() => deleteCourse(course.id, grade.id)} className="text-red-500/50 hover:text-red-500 p-1 transition-all">
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </div>
 
                           {isCourseOpen && tree && (
