@@ -857,7 +857,7 @@ export default function Content() {
                               />
                             </div>
                           ) : (
-                            <div className={`flex items-center gap-1 pr-2 group hover:bg-white/[0.03] ${course.isLocked ? "opacity-60" : ""}`}>
+                            <div className={`flex items-center gap-1 pr-2 group hover:bg-white/[0.03] ${course.isLocked ? "opacity-70" : ""}`}>
                               <button onClick={() => toggleCourse(course.id)} className="flex-1 flex items-center gap-2 px-3 py-2.5 text-right">
                                 {course.isLocked
                                   ? <Lock className="w-4 h-4 text-red-400/80 shrink-0" />
@@ -865,37 +865,31 @@ export default function Content() {
                                     ? <FolderOpen className="w-4 h-4 text-amber-400 shrink-0" />
                                     : <Folder className="w-4 h-4 text-amber-400/60 shrink-0" />
                                 }
-                                <div className="flex-1 min-w-0">
-                                  <div className="text-sm font-bold text-slate-300 truncate">{course.name}</div>
-                                  {course.isLocked
-                                    ? <div className="text-[10px] text-red-400/70 font-bold">🔒 مخفية عن الطلاب</div>
-                                    : <div className="text-[10px] text-green-400/50">👁 ظاهرة للطلاب</div>
-                                  }
-                                </div>
+                                <span className="flex-1 text-sm font-bold text-slate-300 truncate">{course.name}</span>
                                 {loadingCourse === course.id ? <Loader2 className="w-3.5 h-3.5 text-slate-500 animate-spin" /> : isCourseOpen ? <ChevronDown className="w-3.5 h-3.5 text-slate-500" /> : <ChevronLeft className="w-3.5 h-3.5 text-slate-500" />}
                               </button>
-                              <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 transition-all pr-1">
+                              <div className="flex items-center gap-0.5 pr-1">
                                 <button
                                   onClick={e => { e.stopPropagation(); setEditingCourse({ id: course.id, name: course.name, price: String(course.price), description: "", gradeId: grade.id }); }}
                                   title="تعديل المادة"
-                                  className="text-slate-400/70 hover:text-white p-1 transition-all"
+                                  className="text-slate-600 hover:text-white p-1 transition-all opacity-0 group-hover:opacity-100"
                                 >
                                   <Edit2 className="w-3.5 h-3.5" />
                                 </button>
                                 <button
                                   onClick={e => { e.stopPropagation(); toggleCourseLock(course.id, grade.id); }}
                                   disabled={togglingLock === course.id}
-                                  title={course.isLocked ? "إظهار المادة للطلاب" : "إخفاء المادة عن الطلاب"}
-                                  className={`p-1 transition-all ${course.isLocked ? "text-green-400/70 hover:text-green-400" : "text-amber-400/70 hover:text-amber-400"}`}
+                                  title={course.isLocked ? "إظهار للطلاب" : "إخفاء عن الطلاب"}
+                                  className={`p-1 transition-all rounded ${course.isLocked ? "text-red-400 hover:bg-red-400/10" : "text-slate-500 hover:text-slate-300 hover:bg-white/5"}`}
                                 >
                                   {togglingLock === course.id
                                     ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
                                     : course.isLocked
-                                      ? <LockOpen className="w-3.5 h-3.5" />
-                                      : <Lock className="w-3.5 h-3.5" />
+                                      ? <Lock className="w-3.5 h-3.5" />
+                                      : <LockOpen className="w-3.5 h-3.5" />
                                   }
                                 </button>
-                                <button onClick={() => deleteCourse(course.id, grade.id)} className="text-red-500/50 hover:text-red-500 p-1 transition-all">
+                                <button onClick={() => deleteCourse(course.id, grade.id)} title="حذف المادة" className="text-slate-600 hover:text-red-500 p-1 transition-all opacity-0 group-hover:opacity-100">
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
                               </div>
