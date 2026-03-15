@@ -37,7 +37,7 @@ router.post("/onboarding", authenticate, async (req: AuthRequest, res) => {
     .returning();
 
   // Telegram notification (non-blocking)
-  TG.newStudent({ fullName, email: user.email, phone, gender, governorate, grade, birthDate }).catch(() => {});
+  TG.newStudent({ fullName, email: user.email, phone, gender, governorate, grade, birthDate, semester }).catch(() => {});
 
   return res.json({
     id: user.id,

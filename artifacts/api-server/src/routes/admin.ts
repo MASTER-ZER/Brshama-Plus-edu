@@ -225,10 +225,11 @@ router.post("/payments/:paymentId/approve", async (req, res) => {
   }
 
   // Telegram notification (non-blocking)
-  const [student] = await db.select({ fullName: usersTable.fullName, email: usersTable.email }).from(usersTable).where(eq(usersTable.id, payment.userId));
+  const [student] = await db.select({ fullName: usersTable.fullName, email: usersTable.email, phone: usersTable.phone }).from(usersTable).where(eq(usersTable.id, payment.userId));
   const [course] = await db.select({ name: coursesTable.name }).from(coursesTable).where(eq(coursesTable.id, payment.courseId));
   TG.paymentApproved({
     studentName: student?.fullName || student?.email || "غير معروف",
+    studentPhone: student?.phone || "—",
     courseName: course?.name || "غير محدد",
     amount: parseFloat(payment.amount),
   }).catch(() => {});
@@ -245,10 +246,11 @@ router.post("/payments/:paymentId/reject", async (req, res) => {
 
   // Telegram notification (non-blocking)
   if (payment) {
-    const [student] = await db.select({ fullName: usersTable.fullName, email: usersTable.email }).from(usersTable).where(eq(usersTable.id, payment.userId));
+    const [student] = await db.select({ fullName: usersTable.fullName, email: usersTable.email, phone: usersTable.phone }).from(usersTable).where(eq(usersTable.id, payment.userId));
     const [course] = await db.select({ name: coursesTable.name }).from(coursesTable).where(eq(coursesTable.id, payment.courseId));
     TG.paymentRejected({
       studentName: student?.fullName || student?.email || "غير معروف",
+      studentPhone: student?.phone || "—",
       courseName: course?.name || "غير محدد",
     }).catch(() => {});
   }

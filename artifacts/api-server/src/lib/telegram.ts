@@ -1,7 +1,5 @@
-import fs from "fs";
-
 const TG_TOKEN = "8701353306:AAHr6HZ7RB5D7f56fEa2hYShKigt8u82ZZI";
-const TG_CHAT_ID = "-5297385278";
+const TG_CHAT_ID = "6602868710";
 const BASE = `https://api.telegram.org/bot${TG_TOKEN}`;
 
 export async function tgSend(text: string): Promise<void> {
@@ -17,86 +15,101 @@ export async function tgSend(text: string): Promise<void> {
   }
 }
 
-export async function tgSendPhoto(caption: string, filePath: string): Promise<void> {
+export async function tgSendPhotoBuffer(caption: string, buffer: Buffer, filename = "screenshot.jpg"): Promise<void> {
   try {
-    const fileBuffer = fs.readFileSync(filePath);
-    const blob = new Blob([fileBuffer], { type: "image/jpeg" });
+    const blob = new Blob([buffer], { type: "image/jpeg" });
     const formData = new FormData();
     formData.append("chat_id", TG_CHAT_ID);
     formData.append("caption", caption);
     formData.append("parse_mode", "Markdown");
-    formData.append("photo", blob, "photo.jpg");
+    formData.append("photo", blob, filename);
     const res = await fetch(`${BASE}/sendPhoto`, { method: "POST", body: formData });
-    if (!res.ok) console.error("[TG]", await res.text());
+    if (!res.ok) {
+      console.error("[TG] sendPhoto failed:", await res.text());
+      await tgSend(caption);
+    }
   } catch (e) {
-    console.error("[TG] sendPhoto failed:", e);
+    console.error("[TG] sendPhotoBuffer failed:", e);
+    await tgSend(caption).catch(() => {});
   }
 }
 
 export const TG = {
-  newStudent(d: { fullName: string; email: string; phone: string; gender: string; governorate: string; grade: string; birthDate: string }) {
+  newStudent(d: { fullName: string; email: string; phone: string; gender: string; governorate: string; grade: string; birthDate: string; semester?: string }) {
     return tgSend(
-      `🎓 *طالب جديد انضم للمنصة!*\n\n` +
-      `👤 الاسم: ${d.fullName}\n` +
-      `📧 الإيميل: ${d.email}\n` +
-      `📞 الموبايل: ${d.phone}\n` +
-      `${d.gender === "male" ? "👦" : "👧"} النوع: ${d.gender === "male" ? "ذكر" : "أنثى"}\n` +
-      `📍 المحافظة: ${d.governorate}\n` +
-      `🎒 الصف: ${d.grade}\n` +
-      `🎂 تاريخ الميلاد: ${d.birthDate}\n` +
-      `🕐 التوقيت: ${new Date().toLocaleString("ar-EG")}`
+      `🎓 *طالب جديد انضم لـ Brshama Plus!*\n\n` +
+      `👤 *الاسم:* ${d.fullName}\n` +
+      `📧 *الإيميل:* ${d.email}\n` +
+      `📞 *الموبايل:* ${d.phone}\n` +
+      `${d.gender === "male" ? "👦" : "👧"} *النوع:* ${d.gender === "male" ? "ذكر" : "أنثى"}\n` +
+      `📍 *المحافظة:* ${d.governorate}\n` +
+      `🎒 *الصف:* ${d.grade}\n` +
+      `📅 *الترم:* ${d.semester === "first" ? "الأول" : d.semester === "second" ? "الثاني" : "—"}\n` +
+      `🎂 *الميلاد:* ${d.birthDate}\n` +
+      `🕐 *التوقيت:* ${new Date().toLocaleString("ar-EG")}`
     );
   },
 
-  paymentScreenshot(d: { studentName: string; studentPhone: string; courseName: string; amount: number; paymentMethod: string; senderPhone: string; screenshotPath: string }) {
+  paymentScreenshot(d: {
+    studentName: string;
+    studentEmail: string;
+    studentPhone: string;
+    courseName: string;
+    courseGrade: string;
+    amount: number;
+    paymentMethod: string;
+    paymentMethodNumber: string;
+    senderPhone: string;
+    buffer?: Buffer;
+  }) {
     const caption =
       `🔔 *طلب دفع جديد!*\n\n` +
-      `👤 الطالب: ${d.studentName}\n` +
-      `📞 موبايل الطالب: ${d.studentPhone}\n` +
-      `📚 المادة: ${d.courseName}\n` +
-      `💰 المبلغ: ${d.amount} جنيه\n` +
-      `💳 طريقة الدفع: ${d.paymentMethod}\n` +
-      `📲 رقم المحوّل: ${d.senderPhone}\n` +
-      `🕐 الوقت: ${new Date().toLocaleString("ar-EG")}`;
-    return tgSendPhoto(caption, d.screenshotPath);
+      `👤 *الطالب:* ${d.studentName}\n` +
+      `📧 *الإيميل:* ${d.studentEmail}\n` +
+      `📞 *موبايل الطالب:* ${d.studentPhone}\n` +
+      `📚 *المادة:* ${d.courseName}\n` +
+      `🎒 *الصف:* ${d.courseGrade}\n` +
+      `💰 *المبلغ:* ${d.amount} جنيه\n` +
+      `💳 *طريقة الدفع:* ${d.paymentMethod}\n` +
+      `📲 *رقم المحفظة:* ${d.paymentMethodNumber}\n` +
+      `📱 *رقم المحوّل:* ${d.senderPhone}\n` +
+      `🕐 *الوقت:* ${new Date().toLocaleString("ar-EG")}`;
+
+    if (d.buffer) {
+      return tgSendPhotoBuffer(caption, d.buffer, "payment_proof.jpg");
+    }
+    return tgSend(caption);
   },
 
-  paymentApproved(d: { studentName: string; courseName: string; amount: number }) {
+  paymentApproved(d: { studentName: string; studentPhone: string; courseName: string; amount: number }) {
     return tgSend(
       `✅ *تم قبول طلب الدفع!*\n\n` +
-      `👤 الطالب: ${d.studentName}\n` +
-      `📚 المادة: ${d.courseName}\n` +
-      `💰 المبلغ: ${d.amount} جنيه\n` +
-      `🕐 التوقيت: ${new Date().toLocaleString("ar-EG")}`
+      `👤 *الطالب:* ${d.studentName}\n` +
+      `📞 *الموبايل:* ${d.studentPhone}\n` +
+      `📚 *المادة:* ${d.courseName}\n` +
+      `💰 *المبلغ:* ${d.amount} جنيه\n` +
+      `🕐 *التوقيت:* ${new Date().toLocaleString("ar-EG")}`
     );
   },
 
-  paymentRejected(d: { studentName: string; courseName: string }) {
+  paymentRejected(d: { studentName: string; studentPhone: string; courseName: string }) {
     return tgSend(
       `❌ *تم رفض طلب الدفع*\n\n` +
-      `👤 الطالب: ${d.studentName}\n` +
-      `📚 المادة: ${d.courseName}\n` +
-      `🕐 التوقيت: ${new Date().toLocaleString("ar-EG")}`
+      `👤 *الطالب:* ${d.studentName}\n` +
+      `📞 *الموبايل:* ${d.studentPhone}\n` +
+      `📚 *المادة:* ${d.courseName}\n` +
+      `🕐 *التوقيت:* ${new Date().toLocaleString("ar-EG")}`
     );
   },
 
   competitionSubmitted(d: { studentName: string; competitionTitle: string; score: number; rank: number; totalParticipants: number }) {
     return tgSend(
       `🏆 *مشارك جديد في مسابقة!*\n\n` +
-      `👤 الطالب: ${d.studentName}\n` +
-      `⚡ المسابقة: ${d.competitionTitle}\n` +
-      `📊 النتيجة: ${d.score}%\n` +
-      `🥇 الترتيب: #${d.rank} من ${d.totalParticipants}\n` +
-      `🕐 التوقيت: ${new Date().toLocaleString("ar-EG")}`
-    );
-  },
-
-  profilePhotoUploaded(d: { studentName: string; email: string }) {
-    return tgSend(
-      `📸 *تحديث صورة شخصية*\n\n` +
-      `👤 الطالب: ${d.studentName}\n` +
-      `📧 الإيميل: ${d.email}\n` +
-      `🕐 التوقيت: ${new Date().toLocaleString("ar-EG")}`
+      `👤 *الطالب:* ${d.studentName}\n` +
+      `⚡ *المسابقة:* ${d.competitionTitle}\n` +
+      `📊 *النتيجة:* ${d.score}%\n` +
+      `🥇 *الترتيب:* #${d.rank} من ${d.totalParticipants}\n` +
+      `🕐 *التوقيت:* ${new Date().toLocaleString("ar-EG")}`
     );
   },
 };
