@@ -552,7 +552,7 @@ export default function LessonPage() {
                   <div
                     className="relative w-full max-w-4xl aspect-[4/3] bg-black/50 rounded-2xl overflow-hidden shadow-2xl border border-white/5"
                     onContextMenu={e => e.preventDefault()}
-                    style={{ WebkitUserDrag: "none" as "none", userSelect: "none" }}
+                    style={{ WebkitUserSelect: "none" as "none", userSelect: "none" }}
                   >
                     <WatermarkOverlay />
                     <img

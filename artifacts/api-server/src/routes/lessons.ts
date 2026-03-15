@@ -7,7 +7,7 @@ import { authenticate, AuthRequest } from "../middlewares/authenticate.js";
 const router = Router();
 
 router.get("/:lessonId", authenticate, async (req: AuthRequest, res) => {
-  const lessonId = parseInt(req.params.lessonId);
+  const lessonId = parseInt(req.params.lessonId as string);
   const [lesson] = await db.select().from(lessonsTable).where(eq(lessonsTable.id, lessonId));
   if (!lesson) return res.status(404).json({ error: "Not Found", message: "Lesson not found" });
 

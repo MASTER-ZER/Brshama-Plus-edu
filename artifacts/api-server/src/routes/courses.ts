@@ -43,7 +43,7 @@ router.get("/", authenticate, async (req: AuthRequest, res) => {
 });
 
 router.get("/:courseId", authenticate, async (req: AuthRequest, res) => {
-  const courseId = parseInt(req.params.courseId);
+  const courseId = parseInt(req.params.courseId as string);
   const [course] = await db.select().from(coursesTable).where(and(eq(coursesTable.id, courseId), eq(coursesTable.isLocked, false)));
   if (!course) return res.status(404).json({ error: "Not Found", message: "Course not found" });
 
@@ -88,7 +88,7 @@ router.get("/:courseId", authenticate, async (req: AuthRequest, res) => {
 });
 
 router.get("/:courseId/units", authenticate, async (req: AuthRequest, res) => {
-  const courseId = parseInt(req.params.courseId);
+  const courseId = parseInt(req.params.courseId as string);
   const units = await db.select().from(unitsTable).where(eq(unitsTable.courseId, courseId));
   const allLessons = await db.select().from(lessonsTable);
   const allQuizzes = await db.select().from(quizzesTable);

@@ -95,17 +95,17 @@ router.get("/users", async (req: AuthRequest, res) => {
 });
 
 router.post("/users/:userId/ban", async (req, res) => {
-  await db.update(usersTable).set({ isBanned: true }).where(eq(usersTable.id, parseInt(req.params.userId)));
+  await db.update(usersTable).set({ isBanned: true }).where(eq(usersTable.id, parseInt(req.params.userId as string)));
   return res.json({ success: true, message: "User banned" });
 });
 
 router.post("/users/:userId/unban", async (req, res) => {
-  await db.update(usersTable).set({ isBanned: false }).where(eq(usersTable.id, parseInt(req.params.userId)));
+  await db.update(usersTable).set({ isBanned: false }).where(eq(usersTable.id, parseInt(req.params.userId as string)));
   return res.json({ success: true, message: "User unbanned" });
 });
 
 router.get("/users/:userId/stats", async (req, res) => {
-  const userId = parseInt(req.params.userId);
+  const userId = parseInt(req.params.userId as string);
   const attempts = await db.select({
     score: quizAttemptsTable.score,
     completedAt: quizAttemptsTable.completedAt,
@@ -164,7 +164,7 @@ router.get("/pending-payments", async (_req, res) => {
 });
 
 router.post("/payments/:paymentId/approve", async (req, res) => {
-  const paymentId = parseInt(req.params.paymentId);
+  const paymentId = parseInt(req.params.paymentId as string);
   const [payment] = await db.select().from(paymentRequestsTable).where(eq(paymentRequestsTable.id, paymentId));
   if (!payment) return res.status(404).json({ error: "Not Found" });
 
@@ -194,7 +194,7 @@ router.post("/payments/:paymentId/approve", async (req, res) => {
 });
 
 router.post("/payments/:paymentId/reject", async (req, res) => {
-  const paymentId = parseInt(req.params.paymentId);
+  const paymentId = parseInt(req.params.paymentId as string);
   const [payment] = await db.select().from(paymentRequestsTable).where(eq(paymentRequestsTable.id, paymentId));
 
   await db.update(paymentRequestsTable).set({ status: "rejected", updatedAt: new Date() })
@@ -258,7 +258,7 @@ router.put("/courses/:courseId", async (req, res) => {
   const { name, description, price, grade, thumbnailUrl } = req.body;
   const [course] = await db.update(coursesTable)
     .set({ name, description, price: String(price), grade, thumbnailUrl })
-    .where(eq(coursesTable.id, parseInt(req.params.courseId)))
+    .where(eq(coursesTable.id, parseInt(req.params.courseId as string)))
     .returning();
   return res.json({
     id: course.id,
@@ -274,7 +274,7 @@ router.put("/courses/:courseId", async (req, res) => {
 });
 
 router.patch("/courses/:courseId/toggle-lock", async (req, res) => {
-  const courseId = parseInt(req.params.courseId);
+  const courseId = parseInt(req.params.courseId as string);
   const [current] = await db.select({ isLocked: coursesTable.isLocked }).from(coursesTable).where(eq(coursesTable.id, courseId));
   if (!current) return res.status(404).json({ error: "Not Found" });
   const [updated] = await db.update(coursesTable)
@@ -285,14 +285,14 @@ router.patch("/courses/:courseId/toggle-lock", async (req, res) => {
 });
 
 router.delete("/courses/:courseId", async (req, res) => {
-  await db.delete(coursesTable).where(eq(coursesTable.id, parseInt(req.params.courseId)));
+  await db.delete(coursesTable).where(eq(coursesTable.id, parseInt(req.params.courseId as string)));
   return res.json({ success: true, message: "Course deleted" });
 });
 
 router.post("/courses/:courseId/units", async (req, res) => {
   const { name, orderIndex } = req.body;
   const [unit] = await db.insert(unitsTable).values({
-    courseId: parseInt(req.params.courseId), name, orderIndex: orderIndex || 0,
+    courseId: parseInt(req.params.courseId as string), name, orderIndex: orderIndex || 0,
   }).returning();
   return res.status(201).json({ id: unit.id, name: unit.name, orderIndex: unit.orderIndex, lessons: [] });
 });
@@ -300,7 +300,7 @@ router.post("/courses/:courseId/units", async (req, res) => {
 router.post("/units/:unitId/lessons", async (req, res) => {
   const { title, description, orderIndex, videoUrl, videoThumbnail, videoTitle, slides } = req.body;
   const [lesson] = await db.insert(lessonsTable).values({
-    unitId: parseInt(req.params.unitId), title, description, orderIndex: orderIndex || 0,
+    unitId: parseInt(req.params.unitId as string), title, description, orderIndex: orderIndex || 0,
     videoUrl, videoThumbnail, videoTitle,
   }).returning();
 
@@ -329,7 +329,7 @@ router.post("/units/:unitId/lessons", async (req, res) => {
 
 router.put("/lessons/:lessonId", async (req, res) => {
   const { title, description, orderIndex, videoUrl, videoUrls, videoThumbnail, videoTitle, slides } = req.body;
-  const lessonId = parseInt(req.params.lessonId);
+  const lessonId = parseInt(req.params.lessonId as string);
 
   // Determine primary videoUrl from videoUrls array or legacy field
   const urls: string[] = Array.isArray(videoUrls) ? videoUrls.filter(Boolean) : (videoUrl ? [videoUrl] : []);
@@ -364,12 +364,12 @@ router.put("/lessons/:lessonId", async (req, res) => {
 });
 
 router.delete("/lessons/:lessonId", async (req, res) => {
-  await db.delete(lessonsTable).where(eq(lessonsTable.id, parseInt(req.params.lessonId)));
+  await db.delete(lessonsTable).where(eq(lessonsTable.id, parseInt(req.params.lessonId as string)));
   return res.json({ success: true, message: "Lesson deleted" });
 });
 
 router.post("/lessons/:lessonId/quiz", async (req, res) => {
-  const lessonId = parseInt(req.params.lessonId);
+  const lessonId = parseInt(req.params.lessonId as string);
   const { title, timeLimitMinutes, questions } = req.body;
 
   const [existing] = await db.select().from(quizzesTable).where(eq(quizzesTable.lessonId, lessonId));
@@ -415,7 +415,7 @@ router.post("/lessons/:lessonId/quiz", async (req, res) => {
 
 // Full course tree (for admin content editor)
 router.get("/courses/:courseId/full", async (req, res) => {
-  const courseId = parseInt(req.params.courseId);
+  const courseId = parseInt(req.params.courseId as string);
   const [course] = await db.select().from(coursesTable).where(eq(coursesTable.id, courseId));
   if (!course) return res.status(404).json({ error: "Not Found" });
 
@@ -455,7 +455,7 @@ router.get("/courses/:courseId/full", async (req, res) => {
 
 // Get lesson full detail for editor
 router.get("/lessons/:lessonId/full", async (req, res) => {
-  const lessonId = parseInt(req.params.lessonId);
+  const lessonId = parseInt(req.params.lessonId as string);
   const [lesson] = await db.select().from(lessonsTable).where(eq(lessonsTable.id, lessonId));
   if (!lesson) return res.status(404).json({ error: "Not Found" });
 
@@ -516,13 +516,13 @@ router.post("/slides/upload", slideUpload.single("file"), (req, res) => {
 // Update unit name
 router.put("/units/:unitId", async (req, res) => {
   const { name } = req.body;
-  const [unit] = await db.update(unitsTable).set({ name }).where(eq(unitsTable.id, parseInt(req.params.unitId))).returning();
+  const [unit] = await db.update(unitsTable).set({ name }).where(eq(unitsTable.id, parseInt(req.params.unitId as string))).returning();
   return res.json(unit);
 });
 
 // Delete unit
 router.delete("/units/:unitId", async (req, res) => {
-  await db.delete(unitsTable).where(eq(unitsTable.id, parseInt(req.params.unitId)));
+  await db.delete(unitsTable).where(eq(unitsTable.id, parseInt(req.params.unitId as string)));
   return res.json({ success: true });
 });
 
@@ -542,7 +542,7 @@ router.put("/payment-methods/:methodId", async (req, res) => {
   const { name, number, isActive } = req.body;
   const [method] = await db.update(paymentMethodsTable)
     .set({ name, number, isActive })
-    .where(eq(paymentMethodsTable.id, parseInt(req.params.methodId)))
+    .where(eq(paymentMethodsTable.id, parseInt(req.params.methodId as string)))
     .returning();
   return res.json(method);
 });
@@ -575,7 +575,7 @@ router.post("/admins", async (req, res) => {
 });
 
 router.delete("/admins/:adminId", async (req: AuthRequest, res) => {
-  const adminId = parseInt(req.params.adminId);
+  const adminId = parseInt(req.params.adminId as string);
   if (adminId === req.user!.id) return res.status(400).json({ error: "لا يمكنك حذف حسابك الخاص" });
   await db.delete(usersTable).where(and(eq(usersTable.id, adminId), eq(usersTable.role, "admin")));
   return res.json({ success: true });

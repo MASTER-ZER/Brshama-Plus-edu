@@ -7,7 +7,7 @@ import { authenticate, AuthRequest } from "../middlewares/authenticate.js";
 const router = Router();
 
 router.get("/:quizId", authenticate, async (req: AuthRequest, res) => {
-  const quizId = parseInt(req.params.quizId);
+  const quizId = parseInt(req.params.quizId as string);
   const [quiz] = await db.select().from(quizzesTable).where(eq(quizzesTable.id, quizId));
   if (!quiz) return res.status(404).json({ error: "Not Found" });
 
@@ -30,7 +30,7 @@ router.get("/:quizId", authenticate, async (req: AuthRequest, res) => {
 });
 
 router.post("/:quizId/submit", authenticate, async (req: AuthRequest, res) => {
-  const quizId = parseInt(req.params.quizId);
+  const quizId = parseInt(req.params.quizId as string);
   const { answers, hintsUsed = 0 } = req.body as {
     answers: { questionId: number; selectedIndex: number; timeTaken: number }[];
     hintsUsed?: number;

@@ -49,7 +49,7 @@ router.post("/admin/competitions", authenticate, async (req: AuthRequest, res) =
 // Update competition
 router.put("/admin/competitions/:id", authenticate, async (req: AuthRequest, res) => {
   if (!requireAdmin(req, res)) return;
-  const id = parseInt(req.params.id);
+  const id = parseInt(req.params.id as string);
   const { title, description, timeLimitMinutes, prize } = req.body;
   const [comp] = await db.update(competitionsTable)
     .set({ title, description, timeLimitMinutes, prize })
@@ -61,7 +61,7 @@ router.put("/admin/competitions/:id", authenticate, async (req: AuthRequest, res
 // Toggle active/inactive
 router.patch("/admin/competitions/:id/toggle", authenticate, async (req: AuthRequest, res) => {
   if (!requireAdmin(req, res)) return;
-  const id = parseInt(req.params.id);
+  const id = parseInt(req.params.id as string);
   const [comp] = await db.select().from(competitionsTable).where(eq(competitionsTable.id, id));
   if (!comp) return res.status(404).json({ error: "المسابقة غير موجودة" });
   const [updated] = await db.update(competitionsTable)
@@ -74,7 +74,7 @@ router.patch("/admin/competitions/:id/toggle", authenticate, async (req: AuthReq
 // Delete competition
 router.delete("/admin/competitions/:id", authenticate, async (req: AuthRequest, res) => {
   if (!requireAdmin(req, res)) return;
-  const id = parseInt(req.params.id);
+  const id = parseInt(req.params.id as string);
   await db.delete(competitionsTable).where(eq(competitionsTable.id, id));
   return res.json({ success: true });
 });
@@ -82,7 +82,7 @@ router.delete("/admin/competitions/:id", authenticate, async (req: AuthRequest, 
 // Get competition with questions (admin)
 router.get("/admin/competitions/:id/full", authenticate, async (req: AuthRequest, res) => {
   if (!requireAdmin(req, res)) return;
-  const id = parseInt(req.params.id);
+  const id = parseInt(req.params.id as string);
   const [comp] = await db.select().from(competitionsTable).where(eq(competitionsTable.id, id));
   if (!comp) return res.status(404).json({ error: "غير موجودة" });
   const questions = await db.select().from(competitionQuestionsTable)
@@ -94,7 +94,7 @@ router.get("/admin/competitions/:id/full", authenticate, async (req: AuthRequest
 // Save questions (replace all)
 router.put("/admin/competitions/:id/questions", authenticate, async (req: AuthRequest, res) => {
   if (!requireAdmin(req, res)) return;
-  const id = parseInt(req.params.id);
+  const id = parseInt(req.params.id as string);
   const { questions } = req.body;
   if (!Array.isArray(questions)) return res.status(400).json({ error: "الأسئلة مطلوبة" });
   await db.delete(competitionQuestionsTable).where(eq(competitionQuestionsTable.competitionId, id));
@@ -120,7 +120,7 @@ router.put("/admin/competitions/:id/questions", authenticate, async (req: AuthRe
 // Get leaderboard for a competition (admin)
 router.get("/admin/competitions/:id/leaderboard", authenticate, async (req: AuthRequest, res) => {
   if (!requireAdmin(req, res)) return;
-  const id = parseInt(req.params.id);
+  const id = parseInt(req.params.id as string);
   const submissions = await db.select({
     id: competitionSubmissionsTable.id,
     userId: competitionSubmissionsTable.userId,
@@ -168,7 +168,7 @@ router.get("/competitions", authenticate, async (req: AuthRequest, res) => {
 
 // Get competition questions to take (student — only if not submitted and active)
 router.get("/competitions/:id/take", authenticate, async (req: AuthRequest, res) => {
-  const id = parseInt(req.params.id);
+  const id = parseInt(req.params.id as string);
   const userId = req.user!.id;
   const [comp] = await db.select().from(competitionsTable).where(eq(competitionsTable.id, id));
   if (!comp || !comp.isActive) return res.status(404).json({ error: "المسابقة غير متاحة" });
@@ -203,7 +203,7 @@ router.get("/competitions/:id/take", authenticate, async (req: AuthRequest, res)
 
 // Submit competition answers (student)
 router.post("/competitions/:id/submit", authenticate, async (req: AuthRequest, res) => {
-  const id = parseInt(req.params.id);
+  const id = parseInt(req.params.id as string);
   const userId = req.user!.id;
   const { answers, timeTakenSeconds } = req.body;
 
@@ -256,7 +256,7 @@ router.post("/competitions/:id/submit", authenticate, async (req: AuthRequest, r
 
 // Get public leaderboard (student)
 router.get("/competitions/:id/leaderboard", authenticate, async (req: AuthRequest, res) => {
-  const id = parseInt(req.params.id);
+  const id = parseInt(req.params.id as string);
   const [comp] = await db.select().from(competitionsTable).where(eq(competitionsTable.id, id));
   if (!comp) return res.status(404).json({ error: "غير موجودة" });
 

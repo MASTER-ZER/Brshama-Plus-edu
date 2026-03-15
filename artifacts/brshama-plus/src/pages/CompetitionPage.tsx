@@ -135,7 +135,7 @@ export default function CompetitionPage() {
   const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
 
   useEffect(() => {
-    fetch(`/api/competitions/${competitionId}/take`, { headers: authHeaders })
+    fetch(`/api/competitions/${competitionId}/take`, { headers: authHeaders as any })
       .then(async r => {
         if (r.status === 409) { setAlreadySubmitted(true); setLoading(false); return; }
         if (!r.ok) { const d = await r.json(); setError(d.error || "خطأ"); setLoading(false); return; }
@@ -201,7 +201,7 @@ export default function CompetitionPage() {
     try {
       const res = await fetch(`/api/competitions/${competitionId}/submit`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders },
+        headers: { "Content-Type": "application/json", ...authHeaders } as any,
         body: JSON.stringify({ answers, timeTakenSeconds: timeTaken }),
       });
       const data = await res.json();
@@ -213,7 +213,7 @@ export default function CompetitionPage() {
 
   const loadLeaderboard = async () => {
     try {
-      const res = await fetch(`/api/competitions/${competitionId}/leaderboard`, { headers: authHeaders });
+      const res = await fetch(`/api/competitions/${competitionId}/leaderboard`, { headers: authHeaders as any });
       const data = await res.json();
       setLeaderboard(data.leaderboard || []);
     } catch { /* noop */ }
