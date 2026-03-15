@@ -27,10 +27,3 @@ timeoutMs = 20000
 
 [nix]
 channel = "stable-25_05"
-
-[userenv]
-
-[userenv.shared]
-GOOGLE_CLIENT_ID = "88790689864-vh31oqjca7r6c13lt14ctp5oav2225gn.apps.googleusercontent.com"
-GOOGLE_CLIENT_SECRET = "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"
-GOOGLE_REDIRECT_URI = "https://brshama-plus-education.replit.app/auth/google/callback"

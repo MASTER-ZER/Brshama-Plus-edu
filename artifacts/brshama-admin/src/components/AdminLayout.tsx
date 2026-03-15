@@ -10,7 +10,6 @@ import {
   LogOut,
   Menu,
   X,
-  Ticket,
 } from "lucide-react";
 import { useState } from "react";
 
@@ -20,7 +19,6 @@ const NAV = [
   { href: "/users", label: "الطلاب", icon: Users },
   { href: "/content", label: "إدارة المحتوى", icon: BookOpen },
   { href: "/payment-methods", label: "طرق الدفع", icon: Wallet },
-  { href: "/discount-codes", label: "كودات الخصم", icon: Ticket },
 ];
 
 export function AdminLayout({ children }: { children: React.ReactNode }) {

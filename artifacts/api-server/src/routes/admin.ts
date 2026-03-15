@@ -3,8 +3,7 @@ import { db } from "@workspace/db";
 import {
   usersTable, coursesTable, unitsTable, lessonsTable, slidesTable,
   quizzesTable, questionsTable, quizAttemptsTable,
-  paymentRequestsTable, paymentMethodsTable, subscriptionsTable,
-  discountCodesTable
+  paymentRequestsTable, paymentMethodsTable, subscriptionsTable
 } from "@workspace/db/schema";
 import { eq, and, sql, gte, count } from "drizzle-orm";
 import { authenticate, requireAdmin, AuthRequest } from "../middlewares/authenticate.js";
@@ -170,26 +169,18 @@ router.post("/payments/:paymentId/approve", async (req, res) => {
   await db.update(paymentRequestsTable).set({ status: "approved", updatedAt: new Date() })
     .where(eq(paymentRequestsTable.id, paymentId));
 
-  // If payment has a unitId → month-level subscription; otherwise course-wide
-  const unitId = payment.unitId || null;
-
   const [existingSub] = await db.select().from(subscriptionsTable)
-    .where(and(
-      eq(subscriptionsTable.userId, payment.userId),
-      eq(subscriptionsTable.courseId, payment.courseId),
-      unitId ? eq(subscriptionsTable.unitId, unitId) : sql`unit_id IS NULL`,
-    ));
+    .where(and(eq(subscriptionsTable.userId, payment.userId), eq(subscriptionsTable.courseId, payment.courseId)));
 
   if (!existingSub) {
     await db.insert(subscriptionsTable).values({
       userId: payment.userId,
       courseId: payment.courseId,
-      unitId,
       isActive: true,
     });
   } else {
     await db.update(subscriptionsTable).set({ isActive: true })
-      .where(eq(subscriptionsTable.id, existingSub.id));
+      .where(and(eq(subscriptionsTable.userId, payment.userId), eq(subscriptionsTable.courseId, payment.courseId)));
   }
 
   return res.json({ success: true, message: "Payment approved and subscription activated" });
@@ -227,12 +218,7 @@ router.get("/courses", async (req, res) => {
 router.post("/courses", async (req, res) => {
   const { name, description, price, grade, teacherName, thumbnailUrl } = req.body;
   const [course] = await db.insert(coursesTable).values({
-    name,
-    description: description || "",
-    price: String(price ?? 0),
-    grade,
-    teacherName: teacherName || null,
-    thumbnailUrl: thumbnailUrl || null,
+    name, description, price: String(price), grade, teacherName, thumbnailUrl,
   }).returning();
   return res.status(201).json({
     id: course.id,
@@ -377,7 +363,7 @@ router.post("/lessons/:lessonId/quiz", async (req, res) => {
   });
 });
 
-// Full course tree (legacy flat — kept for backward compat)
+// Full course tree (for admin content editor)
 router.get("/courses/:courseId/full", async (req, res) => {
   const courseId = parseInt(req.params.courseId);
   const [course] = await db.select().from(coursesTable).where(eq(coursesTable.id, courseId));
@@ -388,74 +374,33 @@ router.get("/courses/:courseId/full", async (req, res) => {
   const quizzes = await db.select().from(quizzesTable);
   const quizMap = new Map(quizzes.map(q => [q.lessonId, q]));
 
-  function mapLesson(l: typeof lessons[0]) {
-    return {
-      id: l.id, title: l.title, description: l.description,
-      orderIndex: l.orderIndex, videoUrl: l.videoUrl,
-      videoThumbnail: l.videoThumbnail, videoTitle: l.videoTitle,
-      hasQuiz: !!quizMap.get(l.id),
-    };
-  }
-
-  function buildTree(parentId: number | null): object[] {
-    return units
-      .filter(u => (u.parentId ?? null) === parentId)
-      .sort((a, b) => a.orderIndex - b.orderIndex)
-      .map(u => ({
-        id: u.id, name: u.name, orderIndex: u.orderIndex,
-        unitType: u.unitType, semester: u.semester,
-        price: parseFloat(u.price ?? "0"),
-        isVisible: u.isVisible,
-        children: buildTree(u.id),
-        lessons: lessons
-          .filter(l => l.unitId === u.id)
-          .sort((a, b) => a.orderIndex - b.orderIndex)
-          .map(mapLesson),
-      }));
-  }
-
   return res.json({
-    id: course.id, name: course.name, description: course.description,
-    price: parseFloat(course.price), grade: course.grade,
-    teacherName: course.teacherName, thumbnailUrl: course.thumbnailUrl,
-    tree: buildTree(null),
-    // legacy flat units list (for old components)
-    units: units
-      .filter(u => !u.parentId)
-      .sort((a, b) => a.orderIndex - b.orderIndex)
-      .map(u => ({
-        id: u.id, name: u.name, orderIndex: u.orderIndex,
-        unitType: u.unitType, price: parseFloat(u.price ?? "0"), isVisible: u.isVisible,
-        lessons: lessons.filter(l => l.unitId === u.id).sort((a, b) => a.orderIndex - b.orderIndex).map(mapLesson),
-      })),
+    id: course.id,
+    name: course.name,
+    description: course.description,
+    price: parseFloat(course.price),
+    grade: course.grade,
+    teacherName: course.teacherName,
+    thumbnailUrl: course.thumbnailUrl,
+    units: units.sort((a, b) => a.orderIndex - b.orderIndex).map(u => ({
+      id: u.id,
+      name: u.name,
+      orderIndex: u.orderIndex,
+      lessons: lessons
+        .filter(l => l.unitId === u.id)
+        .sort((a, b) => a.orderIndex - b.orderIndex)
+        .map(l => ({
+          id: l.id,
+          title: l.title,
+          description: l.description,
+          orderIndex: l.orderIndex,
+          videoUrl: l.videoUrl,
+          videoThumbnail: l.videoThumbnail,
+          videoTitle: l.videoTitle,
+          hasQuiz: !!quizMap.get(l.id),
+        })),
+    })),
   });
-});
-
-// Create unit with hierarchy support (semester/month/folder)
-router.post("/units", async (req, res) => {
-  const { courseId, parentId, unitType, name, orderIndex, semester, price, isVisible } = req.body;
-  const [unit] = await db.insert(unitsTable).values({
-    courseId: parseInt(courseId),
-    parentId: parentId ? parseInt(parentId) : null,
-    unitType: unitType || "folder",
-    name,
-    orderIndex: orderIndex || 0,
-    semester: semester || null,
-    price: price != null ? String(price) : "0",
-    isVisible: isVisible !== false,
-  }).returning();
-  return res.status(201).json(unit);
-});
-
-// Update unit metadata (name, price, isVisible)
-router.put("/units/:unitId/meta", async (req, res) => {
-  const { name, price, isVisible } = req.body;
-  const updates: Record<string, unknown> = {};
-  if (name !== undefined) updates.name = name;
-  if (price !== undefined) updates.price = String(price);
-  if (isVisible !== undefined) updates.isVisible = isVisible;
-  const [unit] = await db.update(unitsTable).set(updates).where(eq(unitsTable.id, parseInt(req.params.unitId))).returning();
-  return res.json(unit);
 });
 
 // Get lesson full detail for editor
@@ -513,27 +458,9 @@ router.put("/units/:unitId", async (req, res) => {
   return res.json(unit);
 });
 
-// Move unit to different course (drag & drop)
-router.put("/units/:unitId/move", async (req, res) => {
-  const { courseId, orderIndex } = req.body;
-  await db.update(unitsTable)
-    .set({ courseId: parseInt(courseId), orderIndex: parseInt(orderIndex) || 0 })
-    .where(eq(unitsTable.id, parseInt(req.params.unitId)));
-  return res.json({ success: true });
-});
-
 // Delete unit
 router.delete("/units/:unitId", async (req, res) => {
   await db.delete(unitsTable).where(eq(unitsTable.id, parseInt(req.params.unitId)));
-  return res.json({ success: true });
-});
-
-// Move lesson to different unit (drag & drop)
-router.put("/lessons/:lessonId/move", async (req, res) => {
-  const { unitId, orderIndex } = req.body;
-  await db.update(lessonsTable)
-    .set({ unitId: parseInt(unitId), orderIndex: parseInt(orderIndex) || 0 })
-    .where(eq(lessonsTable.id, parseInt(req.params.lessonId)));
   return res.json({ success: true });
 });
 
@@ -558,53 +485,4 @@ router.put("/payment-methods/:methodId", async (req, res) => {
   return res.json(method);
 });
 
-// ─── Discount Codes ──────────────────────────────────────────────────────────
-
-router.get("/discount-codes", async (_req, res) => {
-  const codes = await db.select().from(discountCodesTable).orderBy(discountCodesTable.createdAt);
-  return res.json(codes.map(c => ({
-    ...c, discountPercent: parseFloat(c.discountPercent),
-  })));
-});
-
-router.post("/discount-codes", async (req, res) => {
-  const { code, name, discountPercent, maxUses, expiresAt, isActive } = req.body;
-  if (!code || !name || discountPercent === undefined)
-    return res.status(400).json({ error: "Bad Request", message: "code, name, discountPercent required" });
-
-  const existing = await db.select().from(discountCodesTable).where(eq(discountCodesTable.code, code.toUpperCase().trim()));
-  if (existing.length) return res.status(409).json({ error: "Conflict", message: "كود موجود بالفعل" });
-
-  const [created] = await db.insert(discountCodesTable).values({
-    code: code.toUpperCase().trim(),
-    name,
-    discountPercent: String(discountPercent),
-    maxUses: maxUses ? parseInt(maxUses) : null,
-    expiresAt: expiresAt ? new Date(expiresAt) : null,
-    isActive: isActive !== false,
-  }).returning();
-  return res.status(201).json({ ...created, discountPercent: parseFloat(created.discountPercent) });
-});
-
-router.put("/discount-codes/:id", async (req, res) => {
-  const id = parseInt(req.params.id);
-  const { name, discountPercent, maxUses, expiresAt, isActive } = req.body;
-  const [updated] = await db.update(discountCodesTable).set({
-    ...(name !== undefined && { name }),
-    ...(discountPercent !== undefined && { discountPercent: String(discountPercent) }),
-    ...(maxUses !== undefined && { maxUses: maxUses === null || maxUses === "" ? null : parseInt(maxUses) }),
-    ...(expiresAt !== undefined && { expiresAt: expiresAt ? new Date(expiresAt) : null }),
-    ...(isActive !== undefined && { isActive }),
-  }).where(eq(discountCodesTable.id, id)).returning();
-  if (!updated) return res.status(404).json({ error: "Not Found" });
-  return res.json({ ...updated, discountPercent: parseFloat(updated.discountPercent) });
-});
-
-router.delete("/discount-codes/:id", async (req, res) => {
-  await db.delete(discountCodesTable).where(eq(discountCodesTable.id, parseInt(req.params.id)));
-  return res.json({ success: true });
-});
-
-// ─── Student: Validate discount code ─────────────────────────────────────────
-// (public route — no admin check — only authenticate)
 export default router;

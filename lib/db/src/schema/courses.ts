@@ -13,18 +13,11 @@ export const coursesTable = pgTable("courses", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
-// unitType: 'semester' | 'month' | 'folder'
-// parentId: self-referencing for infinite nesting (no FK in Drizzle, managed in app)
 export const unitsTable = pgTable("units", {
   id: serial("id").primaryKey(),
   courseId: integer("course_id").notNull().references(() => coursesTable.id, { onDelete: "cascade" }),
-  parentId: integer("parent_id"),           // null = direct child of course; set = nested inside parent unit
-  unitType: text("unit_type").default("folder"), // 'semester' | 'month' | 'folder'
   name: text("name").notNull(),
   orderIndex: integer("order_index").notNull().default(0),
-  semester: integer("semester"),            // 1 or 2 — only relevant when unitType='semester'
-  price: numeric("price", { precision: 10, scale: 2 }).default("0"),
-  isVisible: boolean("is_visible").notNull().default(true),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
