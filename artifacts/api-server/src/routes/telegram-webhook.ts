@@ -18,7 +18,8 @@ router.post("/webhook", async (req, res) => {
   const callbackQueryId: string = cq.id;
   const data: string = cq.data || "";
   const messageId: number | undefined = cq.message?.message_id;
-  // Detect if original message is a photo (has caption) or text
+  // Use the actual chat_id from the message (works for both personal and group)
+  const chatId: string = String(cq.message?.chat?.id ?? cq.message?.from?.id ?? "");
   const isPhoto = !!cq.message?.caption;
 
   const [action, idStr] = data.split(":");
@@ -30,7 +31,6 @@ router.post("/webhook", async (req, res) => {
   }
 
   if (action === "approve") {
-    // ── Approve payment ───────────────────────────────────────────────────────
     const [payment] = await db.select().from(paymentRequestsTable)
       .where(eq(paymentRequestsTable.id, paymentId));
 
@@ -65,7 +65,6 @@ router.post("/webhook", async (req, res) => {
         .where(and(eq(subscriptionsTable.userId, payment.userId), eq(subscriptionsTable.courseId, payment.courseId)));
     }
 
-    // Fetch info
     const [student] = await db.select({ fullName: usersTable.fullName, email: usersTable.email, phone: usersTable.phone })
       .from(usersTable).where(eq(usersTable.id, payment.userId));
     const [course] = await db.select({ name: coursesTable.name })
@@ -77,22 +76,20 @@ router.post("/webhook", async (req, res) => {
     const amount = parseFloat(payment.amount);
     const now = new Date().toLocaleString("ar-EG");
 
-    // Answer button click (shows toast on phone)
+    // Answer the click (shows a toast notification)
     await tgAnswerCallbackQuery(callbackQueryId, "✅ تم قبول الطلب بنجاح!");
 
-    // Remove inline keyboard from original message
-    if (messageId) {
+    // Remove buttons from the message that was clicked (using its actual chat_id)
+    if (messageId && chatId) {
       if (isPhoto) {
-        // For photo messages: update caption + remove buttons
         const originalCaption = cq.message?.caption || "";
-        await tgEditCaption(messageId, `✅ مقبول\n\n${originalCaption}`);
+        await tgEditCaption(chatId, messageId, `✅ مقبول\n\n${originalCaption}`);
       } else {
-        // For text messages: just remove buttons
-        await tgRemoveKeyboard(messageId);
+        await tgRemoveKeyboard(chatId, messageId);
       }
     }
 
-    // Send confirmation message
+    // Send confirmation to ALL recipients
     await tgSend(
       `✅ تم قبول طلب الدفع #${paymentId}!\n\n` +
       `👤 الطالب: ${studentName}\n` +
@@ -103,7 +100,6 @@ router.post("/webhook", async (req, res) => {
     );
 
   } else if (action === "reject") {
-    // ── Reject payment ────────────────────────────────────────────────────────
     const [payment] = await db.select().from(paymentRequestsTable)
       .where(eq(paymentRequestsTable.id, paymentId));
 
@@ -136,13 +132,12 @@ router.post("/webhook", async (req, res) => {
 
     await tgAnswerCallbackQuery(callbackQueryId, "❌ تم رفض الطلب");
 
-    // Remove inline keyboard from original message
-    if (messageId) {
+    if (messageId && chatId) {
       if (isPhoto) {
         const originalCaption = cq.message?.caption || "";
-        await tgEditCaption(messageId, `❌ مرفوض\n\n${originalCaption}`);
+        await tgEditCaption(chatId, messageId, `❌ مرفوض\n\n${originalCaption}`);
       } else {
-        await tgRemoveKeyboard(messageId);
+        await tgRemoveKeyboard(chatId, messageId);
       }
     }
 
@@ -161,7 +156,7 @@ router.post("/webhook", async (req, res) => {
 
 // GET /telegram/webhook — health check
 router.get("/webhook", (_req, res) => {
-  res.json({ ok: true, status: "Telegram webhook active" });
+  res.json({ ok: true, status: "Telegram webhook active — dual recipients" });
 });
 
 export default router;

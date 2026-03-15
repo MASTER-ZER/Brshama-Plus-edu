@@ -1,59 +1,99 @@
 const TG_TOKEN = "8701353306:AAHr6HZ7RB5D7f56fEa2hYShKigt8u82ZZI";
-const TG_CHAT_ID = "6602868710";
 const BASE = `https://api.telegram.org/bot${TG_TOKEN}`;
+
+// All recipients — personal chat + group
+const TG_RECIPIENTS = ["6602868710", "-5297385278"];
 
 type InlineKeyboard = { inline_keyboard: { text: string; callback_data: string }[][] };
 
+// ─── Core send helpers ────────────────────────────────────────────────────────
+
+/** Send plain text to ALL recipients in parallel */
 export async function tgSend(text: string): Promise<void> {
-  try {
-    const res = await fetch(`${BASE}/sendMessage`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chat_id: TG_CHAT_ID, text }),
-    });
-    if (!res.ok) console.error("[TG]", await res.text());
-  } catch (e) {
-    console.error("[TG] sendMessage failed:", e);
-  }
+  await Promise.all(TG_RECIPIENTS.map(async (chatId) => {
+    try {
+      const res = await fetch(`${BASE}/sendMessage`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chat_id: chatId, text }),
+      });
+      if (!res.ok) console.error(`[TG] sendMessage to ${chatId}:`, await res.text());
+    } catch (e) {
+      console.error(`[TG] sendMessage to ${chatId} failed:`, e);
+    }
+  }));
 }
 
+/** Send text with inline keyboard to ALL recipients; returns first successful message_id */
 export async function tgSendWithKeyboard(text: string, keyboard: InlineKeyboard): Promise<number | null> {
+  const results = await Promise.all(TG_RECIPIENTS.map(async (chatId) => {
+    try {
+      const res = await fetch(`${BASE}/sendMessage`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chat_id: chatId, text, reply_markup: keyboard }),
+      });
+      if (!res.ok) { console.error(`[TG] sendMessageWithKeyboard to ${chatId}:`, await res.text()); return null; }
+      const data = await res.json() as any;
+      return (data?.result?.message_id as number) ?? null;
+    } catch (e) {
+      console.error(`[TG] sendMessageWithKeyboard to ${chatId} failed:`, e);
+      return null;
+    }
+  }));
+  return results.find(id => id !== null) ?? null;
+}
+
+/** Send photo with caption + inline keyboard to ALL recipients */
+export async function tgSendPhotoWithKeyboard(
+  caption: string,
+  buffer: Buffer,
+  keyboard: InlineKeyboard,
+  filename = "screenshot.jpg",
+): Promise<number | null> {
+  const results = await Promise.all(TG_RECIPIENTS.map(async (chatId) => {
+    try {
+      const blob = new Blob([buffer], { type: "image/jpeg" });
+      const formData = new FormData();
+      formData.append("chat_id", chatId);
+      formData.append("caption", caption);
+      formData.append("photo", blob, filename);
+      formData.append("reply_markup", JSON.stringify(keyboard));
+      const res = await fetch(`${BASE}/sendPhoto`, { method: "POST", body: formData });
+      if (!res.ok) {
+        console.error(`[TG] sendPhoto to ${chatId} failed:`, await res.text());
+        // Fallback: send text with keyboard
+        return await tgSendWithKeyboardToOne(chatId, caption, keyboard);
+      }
+      const data = await res.json() as any;
+      return (data?.result?.message_id as number) ?? null;
+    } catch (e) {
+      console.error(`[TG] sendPhotoWithKeyboard to ${chatId} failed:`, e);
+      return null;
+    }
+  }));
+  return results.find(id => id !== null) ?? null;
+}
+
+/** Internal: send text+keyboard to one specific chat */
+async function tgSendWithKeyboardToOne(chatId: string, text: string, keyboard: InlineKeyboard): Promise<number | null> {
   try {
     const res = await fetch(`${BASE}/sendMessage`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chat_id: TG_CHAT_ID, text, reply_markup: keyboard }),
+      body: JSON.stringify({ chat_id: chatId, text, reply_markup: keyboard }),
     });
-    if (!res.ok) { console.error("[TG]", await res.text()); return null; }
+    if (!res.ok) return null;
     const data = await res.json() as any;
-    return data?.result?.message_id ?? null;
-  } catch (e) {
-    console.error("[TG] sendMessageWithKeyboard failed:", e);
+    return (data?.result?.message_id as number) ?? null;
+  } catch {
     return null;
   }
 }
 
-export async function tgSendPhotoWithKeyboard(caption: string, buffer: Buffer, keyboard: InlineKeyboard, filename = "screenshot.jpg"): Promise<number | null> {
-  try {
-    const blob = new Blob([buffer], { type: "image/jpeg" });
-    const formData = new FormData();
-    formData.append("chat_id", TG_CHAT_ID);
-    formData.append("caption", caption);
-    formData.append("photo", blob, filename);
-    formData.append("reply_markup", JSON.stringify(keyboard));
-    const res = await fetch(`${BASE}/sendPhoto`, { method: "POST", body: formData });
-    if (!res.ok) {
-      console.error("[TG] sendPhoto failed:", await res.text());
-      return await tgSendWithKeyboard(caption, keyboard);
-    }
-    const data = await res.json() as any;
-    return data?.result?.message_id ?? null;
-  } catch (e) {
-    console.error("[TG] sendPhotoWithKeyboard failed:", e);
-    return await tgSendWithKeyboard(caption, keyboard).catch(() => null);
-  }
-}
+// ─── Callback / edit helpers (use the specific chatId from the callback_query) ─
 
+/** Answer a callback button click (required within 10 s) */
 export async function tgAnswerCallbackQuery(callbackQueryId: string, text: string): Promise<void> {
   try {
     await fetch(`${BASE}/answerCallbackQuery`, {
@@ -66,12 +106,13 @@ export async function tgAnswerCallbackQuery(callbackQueryId: string, text: strin
   }
 }
 
-export async function tgEditCaption(messageId: number, caption: string): Promise<void> {
+/** Edit caption of a photo message in a specific chat */
+export async function tgEditCaption(chatId: string | number, messageId: number, caption: string): Promise<void> {
   try {
     const res = await fetch(`${BASE}/editMessageCaption`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chat_id: TG_CHAT_ID, message_id: messageId, caption }),
+      body: JSON.stringify({ chat_id: String(chatId), message_id: messageId, caption }),
     });
     if (!res.ok) console.error("[TG] editMessageCaption:", await res.text());
   } catch (e) {
@@ -79,18 +120,20 @@ export async function tgEditCaption(messageId: number, caption: string): Promise
   }
 }
 
-export async function tgRemoveKeyboard(messageId: number): Promise<void> {
+/** Remove inline keyboard from a message in a specific chat */
+export async function tgRemoveKeyboard(chatId: string | number, messageId: number): Promise<void> {
   try {
     await fetch(`${BASE}/editMessageReplyMarkup`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chat_id: TG_CHAT_ID, message_id: messageId, reply_markup: { inline_keyboard: [] } }),
+      body: JSON.stringify({ chat_id: String(chatId), message_id: messageId, reply_markup: { inline_keyboard: [] } }),
     });
   } catch (e) {
     console.error("[TG] removeKeyboard failed:", e);
   }
 }
 
+/** Register webhook URL with Telegram */
 export async function tgSetWebhook(url: string): Promise<void> {
   try {
     const res = await fetch(`${BASE}/setWebhook`, {
@@ -109,26 +152,38 @@ export async function tgSetWebhook(url: string): Promise<void> {
   }
 }
 
+/** Legacy: send photo without keyboard (still sends to all recipients) */
 export async function tgSendPhotoBuffer(caption: string, buffer: Buffer, filename = "screenshot.jpg"): Promise<void> {
-  try {
-    const blob = new Blob([buffer], { type: "image/jpeg" });
-    const formData = new FormData();
-    formData.append("chat_id", TG_CHAT_ID);
-    formData.append("caption", caption);
-    formData.append("photo", blob, filename);
-    const res = await fetch(`${BASE}/sendPhoto`, { method: "POST", body: formData });
-    if (!res.ok) {
-      console.error("[TG] sendPhoto failed:", await res.text());
-      await tgSend(caption);
+  await Promise.all(TG_RECIPIENTS.map(async (chatId) => {
+    try {
+      const blob = new Blob([buffer], { type: "image/jpeg" });
+      const formData = new FormData();
+      formData.append("chat_id", chatId);
+      formData.append("caption", caption);
+      formData.append("photo", blob, filename);
+      const res = await fetch(`${BASE}/sendPhoto`, { method: "POST", body: formData });
+      if (!res.ok) {
+        console.error(`[TG] sendPhotoBuffer to ${chatId} failed:`, await res.text());
+        // Fallback to text
+        await fetch(`${BASE}/sendMessage`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ chat_id: chatId, text: caption }),
+        });
+      }
+    } catch (e) {
+      console.error(`[TG] sendPhotoBuffer to ${chatId} failed:`, e);
     }
-  } catch (e) {
-    console.error("[TG] sendPhotoBuffer failed:", e);
-    await tgSend(caption).catch(() => {});
-  }
+  }));
 }
 
+// ─── High-level TG object ────────────────────────────────────────────────────
+
 export const TG = {
-  newStudent(d: { fullName: string; email: string; phone: string; gender: string; governorate: string; grade: string; birthDate: string; semester?: string }) {
+  newStudent(d: {
+    fullName: string; email: string; phone: string; gender: string;
+    governorate: string; grade: string; birthDate: string; semester?: string;
+  }) {
     return tgSend(
       `🎓 طالب جديد انضم لـ Brshama Plus!\n\n` +
       `👤 الاسم: ${d.fullName}\n` +
@@ -145,15 +200,9 @@ export const TG = {
 
   paymentScreenshot(d: {
     paymentRequestId: number;
-    studentName: string;
-    studentEmail: string;
-    studentPhone: string;
-    courseName: string;
-    courseGrade: string;
-    amount: number;
-    paymentMethod: string;
-    paymentMethodNumber: string;
-    senderPhone: string;
+    studentName: string; studentEmail: string; studentPhone: string;
+    courseName: string; courseGrade: string; amount: number;
+    paymentMethod: string; paymentMethodNumber: string; senderPhone: string;
     buffer?: Buffer;
   }): Promise<number | null> {
     const caption =
@@ -203,7 +252,10 @@ export const TG = {
     );
   },
 
-  competitionSubmitted(d: { studentName: string; competitionTitle: string; score: number; rank: number; totalParticipants: number }) {
+  competitionSubmitted(d: {
+    studentName: string; competitionTitle: string;
+    score: number; rank: number; totalParticipants: number;
+  }) {
     return tgSend(
       `🏆 مشارك جديد في مسابقة!\n\n` +
       `👤 الطالب: ${d.studentName}\n` +
