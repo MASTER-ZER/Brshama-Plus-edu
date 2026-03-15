@@ -11,4 +11,8 @@ export interface Question {
   text: string;
   options: string[];
   correctIndex: number;
+  difficulty?: string | null;
+  hint?: string | null;
+  correctExplanation?: string | null;
+  incorrectExplanation?: string | null;
 }

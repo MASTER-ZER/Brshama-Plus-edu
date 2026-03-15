@@ -9,4 +9,5 @@ import type { QuizSubmissionAnswersItem } from "./quizSubmissionAnswersItem";
 
 export interface QuizSubmission {
   answers: QuizSubmissionAnswersItem[];
+  hintsUsed?: number;
 }

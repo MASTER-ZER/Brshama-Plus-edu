@@ -19,6 +19,10 @@ export const questionsTable = pgTable("questions", {
   options: text("options").array().notNull(),
   correctIndex: integer("correct_index").notNull(),
   orderIndex: integer("order_index").notNull().default(0),
+  hint: text("hint"),
+  correctExplanation: text("correct_explanation"),
+  incorrectExplanation: text("incorrect_explanation"),
+  difficulty: text("difficulty").default("medium"),
 });
 
 export const quizAttemptsTable = pgTable("quiz_attempts", {
@@ -30,6 +34,7 @@ export const quizAttemptsTable = pgTable("quiz_attempts", {
   correctAnswers: integer("correct_answers").notNull(),
   averageTimePerQuestion: numeric("avg_time_per_question", { precision: 8, scale: 2 }).notNull(),
   comprehensionRate: numeric("comprehension_rate", { precision: 5, scale: 2 }).notNull(),
+  hintsUsed: integer("hints_used").notNull().default(0),
   completedAt: timestamp("completed_at").defaultNow().notNull(),
 });
 

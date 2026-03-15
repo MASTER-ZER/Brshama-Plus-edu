@@ -361,9 +361,22 @@ router.post("/lessons/:lessonId/quiz", async (req, res) => {
   for (let i = 0; i < questions.length; i++) {
     const q = questions[i];
     const [iq] = await db.insert(questionsTable).values({
-      quizId: quiz.id, text: q.text, options: q.options, correctIndex: q.correctIndex, orderIndex: i,
+      quizId: quiz.id,
+      text: q.text,
+      options: q.options,
+      correctIndex: q.correctIndex,
+      orderIndex: i,
+      hint: q.hint || null,
+      correctExplanation: q.correctExplanation || null,
+      incorrectExplanation: q.incorrectExplanation || null,
+      difficulty: q.difficulty || "medium",
     }).returning();
-    insertedQuestions.push({ id: iq.id, text: iq.text, options: iq.options, correctIndex: iq.correctIndex });
+    insertedQuestions.push({
+      id: iq.id, text: iq.text, options: iq.options,
+      correctIndex: iq.correctIndex, difficulty: iq.difficulty,
+      hint: iq.hint, correctExplanation: iq.correctExplanation,
+      incorrectExplanation: iq.incorrectExplanation,
+    });
   }
 
   return res.status(201).json({

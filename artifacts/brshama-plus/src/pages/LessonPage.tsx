@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRoute, useLocation } from "wouter";
 import YouTube from "react-youtube";
+import { motion, AnimatePresence } from "framer-motion";
 import { useGetLesson, useSubmitQuiz } from "@workspace/api-client-react";
 import { useAuth, useAuthHeaders } from "@/hooks/use-auth";
 import { StudentLayout } from "@/components/layout/StudentLayout";
@@ -9,10 +10,23 @@ import { cn } from "@/lib/utils";
 import {
   ChevronRight, ChevronLeft, CheckCircle, Clock, Video,
   Image as ImageIcon, ClipboardList, ArrowRight, Zap, Brain, BarChart2,
-  AlertCircle, Trophy, RotateCcw
+  AlertCircle, Trophy, RotateCcw, Lightbulb, XCircle, Target
 } from "lucide-react";
 
+const MAX_HINTS = 3;
+
 // ─── Types ────────────────────────────────────────────────────────────────────
+
+type QuizQuestion = {
+  id: number;
+  text: string;
+  options: string[];
+  correctIndex: number;
+  difficulty?: string;
+  hint?: string | null;
+  correctExplanation?: string | null;
+  incorrectExplanation?: string | null;
+};
 
 type QuizResult = {
   score: number;
@@ -20,6 +34,8 @@ type QuizResult = {
   correctAnswers: number;
   averageTimePerQuestion: number;
   comprehensionRate: number;
+  hintsUsed: number;
+  hardComprehension: number | null;
   perQuestion: { questionId: number; correct: boolean; timeTaken: number; text: string; selectedIndex: number; correctIndex: number; options: string[] }[];
 };
 
@@ -66,7 +82,7 @@ function QuizResultsScreen({ result, quizTitle, onRetry }: { result: QuizResult;
           </div>
 
           {/* Analytics Grid */}
-          <div className="grid grid-cols-3 gap-4 mb-8">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-8">
             <div className="bg-black/30 rounded-2xl p-4 border border-white/5">
               <Clock className="w-5 h-5 text-blue-400 mx-auto mb-2" />
               <div className="text-white font-black text-xl">{Math.round(result.averageTimePerQuestion)}ث</div>
@@ -75,6 +91,7 @@ function QuizResultsScreen({ result, quizTitle, onRetry }: { result: QuizResult;
                 {result.averageTimePerQuestion < 20 ? "⚡ سريع جداً" : result.averageTimePerQuestion < 40 ? "جيد" : "⚠ بطيء"}
               </div>
             </div>
+
             <div className="bg-black/30 rounded-2xl p-4 border border-white/5">
               <Brain className="w-5 h-5 text-purple-400 mx-auto mb-2" />
               <div className="text-white font-black text-xl">{Math.round(result.comprehensionRate)}%</div>
@@ -83,11 +100,25 @@ function QuizResultsScreen({ result, quizTitle, onRetry }: { result: QuizResult;
                 {result.comprehensionRate >= 80 ? "ممتاز" : result.comprehensionRate >= 60 ? "جيد" : "راجع الدرس"}
               </div>
             </div>
+
             <div className="bg-black/30 rounded-2xl p-4 border border-white/5">
-              <Zap className="w-5 h-5 text-amber-400 mx-auto mb-2" />
-              <div className="text-white font-black text-xl">{result.correctAnswers}</div>
-              <div className="text-slate-500 text-xs">إجابات صحيحة</div>
-              <div className="text-xs font-bold mt-1 text-slate-400">{result.totalQuestions - result.correctAnswers} خطأ</div>
+              <Lightbulb className="w-5 h-5 text-amber-400 mx-auto mb-2" />
+              <div className="text-white font-black text-xl">{result.hintsUsed}</div>
+              <div className="text-slate-500 text-xs">تلميحات استُخدمت</div>
+              <div className={cn("text-xs font-bold mt-1", result.hintsUsed === 0 ? "text-green-400" : result.hintsUsed <= 1 ? "text-amber-400" : "text-red-400")}>
+                {result.hintsUsed === 0 ? "بدون مساعدة 🎯" : result.hintsUsed === 1 ? "تلميح واحد" : `${result.hintsUsed} تلميحات`}
+              </div>
+            </div>
+
+            <div className="bg-black/30 rounded-2xl p-4 border border-white/5">
+              <Target className="w-5 h-5 text-red-400 mx-auto mb-2" />
+              <div className="text-white font-black text-xl">
+                {result.hardComprehension !== null ? `${result.hardComprehension}%` : "—"}
+              </div>
+              <div className="text-slate-500 text-xs">الأسئلة الصعبة</div>
+              <div className={cn("text-xs font-bold mt-1", (result.hardComprehension ?? 0) >= 60 ? "text-green-400" : "text-amber-400")}>
+                {result.hardComprehension === null ? "لا توجد" : result.hardComprehension >= 80 ? "متفوق 🔥" : result.hardComprehension >= 60 ? "جيد" : "تحتاج مراجعة"}
+              </div>
             </div>
           </div>
 
@@ -131,6 +162,85 @@ function QuizResultsScreen({ result, quizTitle, onRetry }: { result: QuizResult;
   );
 }
 
+// ─── Hint Counter Badge ───────────────────────────────────────────────────────
+
+function HintCounter({ hintsLeft }: { hintsLeft: number }) {
+  return (
+    <div className="flex items-center gap-1.5">
+      {[...Array(MAX_HINTS)].map((_, i) => (
+        <div
+          key={i}
+          className={cn(
+            "w-7 h-7 rounded-full border-2 flex items-center justify-center transition-all duration-300",
+            i < hintsLeft
+              ? "border-amber-400/80 bg-amber-400/20 shadow-[0_0_8px_rgba(245,158,11,0.4)]"
+              : "border-white/10 bg-white/5 opacity-30"
+          )}
+        >
+          <Lightbulb className={cn("w-3.5 h-3.5", i < hintsLeft ? "text-amber-400" : "text-slate-600")} />
+        </div>
+      ))}
+      <span className="text-xs font-bold text-amber-400/80 mr-1">{hintsLeft}/{MAX_HINTS}</span>
+    </div>
+  );
+}
+
+// ─── Feedback Card ────────────────────────────────────────────────────────────
+
+function FeedbackCard({
+  correct,
+  explanation,
+  onNext,
+  isLast,
+}: {
+  correct: boolean;
+  explanation: string | null;
+  onNext: () => void;
+  isLast: boolean;
+}) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 24 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: 16 }}
+      transition={{ type: "spring", stiffness: 380, damping: 30 }}
+      className={cn(
+        "rounded-2xl border p-5 mt-4",
+        correct
+          ? "bg-green-500/10 border-green-500/30 shadow-[0_0_20px_rgba(34,197,94,0.12)]"
+          : "bg-red-500/10 border-red-500/30 shadow-[0_0_20px_rgba(239,68,68,0.12)]"
+      )}
+    >
+      <div className="flex items-start gap-3 mb-4">
+        <div className={cn("w-9 h-9 rounded-full flex items-center justify-center shrink-0", correct ? "bg-green-500/20" : "bg-red-500/20")}>
+          {correct ? <CheckCircle className="w-5 h-5 text-green-400" /> : <XCircle className="w-5 h-5 text-red-400" />}
+        </div>
+        <div className="flex-1">
+          <p className={cn("font-black text-base mb-1", correct ? "text-green-400" : "text-red-400")}>
+            {correct ? "إجابة صحيحة! 🎉" : "إجابة خاطئة"}
+          </p>
+          {explanation && (
+            <p className="text-white/80 text-sm leading-relaxed">{explanation}</p>
+          )}
+          {!explanation && !correct && (
+            <p className="text-white/60 text-sm">راجع الشرح في الدرس لتفهم الإجابة الصحيحة.</p>
+          )}
+        </div>
+      </div>
+      <button
+        onClick={onNext}
+        className={cn(
+          "w-full py-3 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2",
+          correct ? "bg-green-500/20 hover:bg-green-500/30 text-green-300 border border-green-500/30" : "bg-red-500/20 hover:bg-red-500/30 text-red-300 border border-red-500/30"
+        )}
+      >
+        {isLast ? "إنهاء الامتحان ✓" : "السؤال التالي"}
+        {!isLast && <ChevronLeft className="w-4 h-4" />}
+      </button>
+    </motion.div>
+  );
+}
+
 // ─── Main Lesson Page ─────────────────────────────────────────────────────────
 
 export default function LessonPage() {
@@ -154,6 +264,13 @@ export default function LessonPage() {
   const [quizResult, setQuizResult] = useState<QuizResult | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  // Active learning state
+  const [hintsLeft, setHintsLeft] = useState(MAX_HINTS);
+  const [hintsUsed, setHintsUsed] = useState(0);
+  const [showHint, setShowHint] = useState(false);
+  const [feedback, setFeedback] = useState<{ correct: boolean; explanation: string | null } | null>(null);
+  const [lockedQuestions, setLockedQuestions] = useState<Set<number>>(new Set());
+
   const submitQuiz = useSubmitQuiz({ ...headers });
 
   // Quiz timer
@@ -169,13 +286,19 @@ export default function LessonPage() {
     return () => { if (timerRef.current) clearInterval(timerRef.current); };
   }, [quizStarted]);
 
-  // Track time when moving between questions
-  const goToQuestion = (next: number) => {
+  const recordCurrentTime = () => {
     const elapsed = Math.round((Date.now() - questionStartTime) / 1000);
     const qId = lesson!.quiz!.questions[currentQuestion].id;
     setQuestionTimes(prev => ({ ...prev, [qId]: elapsed }));
+    return elapsed;
+  };
+
+  const goToQuestion = (next: number) => {
+    recordCurrentTime();
     setCurrentQuestion(next);
     setQuestionStartTime(Date.now());
+    setShowHint(false);
+    setFeedback(null);
   };
 
   const startQuiz = () => {
@@ -185,13 +308,48 @@ export default function LessonPage() {
     setQuestionTimes({});
     setQuizResult(null);
     setQuestionStartTime(Date.now());
+    setHintsLeft(MAX_HINTS);
+    setHintsUsed(0);
+    setShowHint(false);
+    setFeedback(null);
+    setLockedQuestions(new Set());
+  };
+
+  const handleAnswerSelect = (qId: number, idx: number) => {
+    if (lockedQuestions.has(qId)) return;
+    setAnswers(prev => ({ ...prev, [qId]: idx }));
+
+    const q = lesson!.quiz!.questions[currentQuestion] as QuizQuestion;
+    const isCorrect = idx === q.correctIndex;
+    const explanation = isCorrect
+      ? (q.correctExplanation || null)
+      : (q.incorrectExplanation || null);
+
+    setFeedback({ correct: isCorrect, explanation });
+    setLockedQuestions(prev => new Set([...prev, qId]));
+    setShowHint(false);
+  };
+
+  const handleHint = () => {
+    if (hintsLeft <= 0) return;
+    setHintsLeft(h => h - 1);
+    setHintsUsed(u => u + 1);
+    setShowHint(true);
+  };
+
+  const handleFeedbackNext = () => {
+    const questions = lesson!.quiz!.questions;
+    if (currentQuestion < questions.length - 1) {
+      goToQuestion(currentQuestion + 1);
+    } else {
+      handleQuizSubmit();
+    }
   };
 
   const handleQuizSubmit = async (auto = false) => {
     if (!lesson?.quiz) return;
     if (timerRef.current) clearInterval(timerRef.current);
 
-    // Record time for last question
     const elapsed = Math.round((Date.now() - questionStartTime) / 1000);
     const lastQId = lesson.quiz.questions[currentQuestion].id;
     const finalTimes = { ...questionTimes, [lastQId]: elapsed };
@@ -202,12 +360,12 @@ export default function LessonPage() {
         selectedIndex: answers[q.id] ?? -1,
         timeTaken: finalTimes[q.id] ?? 30,
       })),
+      hintsUsed,
     };
 
     try {
       const result = await submitQuiz.mutateAsync({ quizId: lesson.quiz.id, data: submission });
 
-      // Build per-question review
       const perQuestion = lesson.quiz.questions.map(q => ({
         questionId: q.id,
         text: q.text,
@@ -224,6 +382,8 @@ export default function LessonPage() {
         correctAnswers: result.correctAnswers,
         averageTimePerQuestion: result.averageTimePerQuestion ?? (Object.values(finalTimes).reduce((a, b) => a + b, 0) / lesson.quiz.questions.length),
         comprehensionRate: result.comprehensionRate ?? result.score,
+        hintsUsed: result.hintsUsed ?? hintsUsed,
+        hardComprehension: result.hardComprehension ?? null,
         perQuestion,
       });
     } catch {
@@ -234,7 +394,6 @@ export default function LessonPage() {
   if (isLoading) return <StudentLayout><div className="text-center text-white py-20 text-xl">جاري تحميل الدرس...</div></StudentLayout>;
   if (!lesson) return <StudentLayout><div className="text-center text-white py-20">الدرس غير متاح</div></StudentLayout>;
 
-  // If quiz results, show analytics
   if (quizResult && lesson.quiz) {
     return (
       <StudentLayout>
@@ -249,8 +408,12 @@ export default function LessonPage() {
 
   const ytMatch = lesson.videoUrl?.match(/(?:v=|\/)([0-9A-Za-z_-]{11}).*/);
   const ytId = ytMatch ? ytMatch[1] : null;
-
   const formatTime = (s: number) => `${Math.floor(s / 60).toString().padStart(2, "0")}:${(s % 60).toString().padStart(2, "0")}`;
+
+  const currentQ = lesson.quiz?.questions[currentQuestion] as QuizQuestion | undefined;
+  const qId = currentQ?.id ?? 0;
+  const isQuestionLocked = lockedQuestions.has(qId);
+  const isLastQuestion = currentQuestion === (lesson.quiz?.questions.length ?? 1) - 1;
 
   return (
     <StudentLayout hideNav={isFocusMode}>
@@ -334,8 +497,6 @@ export default function LessonPage() {
                       draggable={false}
                     />
                   </div>
-
-                  {/* Thumbnails strip */}
                   <div className="flex gap-2 mt-5 overflow-x-auto pb-2 max-w-4xl w-full">
                     {lesson.slides.map((s, i) => (
                       <button
@@ -347,7 +508,6 @@ export default function LessonPage() {
                       </button>
                     ))}
                   </div>
-
                   <div className="flex items-center gap-6 mt-5">
                     <button onClick={() => setCurrentSlide(p => Math.max(0, p - 1))} disabled={currentSlide === 0} className="w-12 h-12 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center disabled:opacity-30 text-white border border-white/10">
                       <ChevronRight className="w-6 h-6" />
@@ -371,12 +531,12 @@ export default function LessonPage() {
 
           {/* QUIZ TAB */}
           {activeTab === "quiz" && lesson.quiz && (
-            <div className="glass-panel p-8 rounded-3xl max-w-3xl mx-auto">
+            <div className={cn("rounded-3xl", isFocusMode ? "h-full flex flex-col" : "glass-panel p-0 max-w-4xl mx-auto")}>
               {!quizStarted ? (
-                <div className="text-center py-12">
+                <div className="text-center py-12 px-8">
                   <div className="text-6xl mb-6">📝</div>
                   <h2 className="text-3xl font-bold text-white mb-4">{lesson.quiz.title}</h2>
-                  <div className="flex justify-center gap-8 mb-10">
+                  <div className="flex justify-center gap-8 mb-8">
                     <div className="flex flex-col items-center">
                       <div className="text-3xl font-black text-primary">{lesson.quiz.timeLimitMinutes}</div>
                       <div className="text-slate-400 text-sm flex items-center gap-1"><Clock className="w-4 h-4" /> دقيقة</div>
@@ -386,22 +546,41 @@ export default function LessonPage() {
                       <div className="text-3xl font-black text-accent">{lesson.quiz.questions.length}</div>
                       <div className="text-slate-400 text-sm flex items-center gap-1"><ClipboardList className="w-4 h-4" /> أسئلة</div>
                     </div>
+                    <div className="w-px bg-white/10" />
+                    <div className="flex flex-col items-center">
+                      <div className="text-3xl font-black text-amber-400">{MAX_HINTS}</div>
+                      <div className="text-slate-400 text-sm flex items-center gap-1"><Lightbulb className="w-4 h-4" /> تلميحات</div>
+                    </div>
                   </div>
-                  <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl p-4 mb-8 text-right">
+
+                  <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl p-4 mb-6 text-right max-w-md mx-auto">
                     <p className="text-amber-400 text-sm font-bold mb-1">⚠️ ملاحظة</p>
-                    <p className="text-amber-400/70 text-sm">الوقت يبدأ بمجرد الضغط على "ابدأ". لا يمكن إيقاف المؤقت.</p>
+                    <p className="text-amber-400/70 text-sm">الوقت يبدأ بمجرد الضغط على "ابدأ". بعد اختيار الإجابة تظهر التغذية الراجعة فوراً ولا يمكن تغيير الإجابة.</p>
                   </div>
+
                   <button onClick={startQuiz} className="btn-accent text-xl px-16 py-4 rounded-2xl shadow-[0_0_30px_rgba(245,158,11,0.3)]">
                     ابدأ الامتحان الآن 🚀
                   </button>
                 </div>
               ) : (
-                <div>
-                  {/* Timer Bar */}
-                  <div className="flex justify-between items-center mb-6 pb-4 border-b border-white/10">
-                    <span className="text-white font-bold">سؤال {currentQuestion + 1} / {lesson.quiz.questions.length}</span>
+                <div className={cn(isFocusMode ? "flex-1 flex flex-col h-full" : "")}>
+
+                  {/* ── Quiz Header ── */}
+                  <div className={cn(
+                    "flex flex-wrap items-center justify-between gap-3 border-b border-white/10",
+                    isFocusMode ? "px-8 py-4 bg-black/60 backdrop-blur" : "p-5 pb-4"
+                  )}>
+                    {/* Left: Hint counter */}
+                    <HintCounter hintsLeft={hintsLeft} />
+
+                    {/* Center: question progress */}
+                    <span className="text-white font-bold text-sm">
+                      سؤال {currentQuestion + 1} / {lesson.quiz.questions.length}
+                    </span>
+
+                    {/* Right: timer */}
                     <div className={cn(
-                      "flex items-center gap-2 px-4 py-2 rounded-full border font-bold",
+                      "flex items-center gap-2 px-4 py-2 rounded-full border font-bold text-sm",
                       timeLeft < 60 ? "bg-red-500/20 text-red-300 border-red-500/30 animate-pulse" : "bg-white/5 text-white border-white/10"
                     )}>
                       <Clock className="w-4 h-4" />
@@ -409,54 +588,162 @@ export default function LessonPage() {
                     </div>
                   </div>
 
-                  {/* Progress dots */}
-                  <div className="flex gap-1.5 mb-6">
-                    {lesson.quiz.questions.map((q, i) => (
-                      <div key={i} className={cn(
-                        "flex-1 h-1.5 rounded-full transition-all",
-                        i === currentQuestion ? "bg-primary" : answers[q.id] !== undefined ? "bg-primary/40" : "bg-white/10"
-                      )} />
-                    ))}
-                  </div>
-
-                  <h3 className="text-2xl text-white font-bold mb-8 leading-relaxed">
-                    {lesson.quiz.questions[currentQuestion].text}
-                  </h3>
-
-                  <div className="space-y-3 mb-10">
-                    {lesson.quiz.questions[currentQuestion].options.map((opt, idx) => {
-                      const qId = lesson.quiz!.questions[currentQuestion].id;
-                      const isSelected = answers[qId] === idx;
+                  {/* ── Progress bar ── */}
+                  <div className={cn("flex gap-1", isFocusMode ? "px-8 pt-3" : "px-5 pt-4")}>
+                    {lesson.quiz.questions.map((q, i) => {
+                      const isAnswered = answers[q.id] !== undefined;
+                      const isCorrectAnswer = answers[q.id] === q.correctIndex;
                       return (
-                        <button
-                          key={idx}
-                          onClick={() => setAnswers(prev => ({ ...prev, [qId]: idx }))}
+                        <div
+                          key={i}
                           className={cn(
-                            "w-full text-right p-5 rounded-xl border-2 transition-all font-bold text-lg group",
-                            isSelected ? "bg-primary/20 border-primary text-white shadow-[0_0_15px_rgba(14,165,233,0.2)]" : "bg-black/20 border-white/5 text-white/80 hover:bg-white/5 hover:border-white/20"
+                            "flex-1 h-1.5 rounded-full transition-all",
+                            i === currentQuestion
+                              ? "bg-primary shadow-[0_0_6px_rgba(14,165,233,0.6)]"
+                              : isAnswered
+                                ? isCorrectAnswer ? "bg-green-400/60" : "bg-red-400/60"
+                                : "bg-white/10"
                           )}
-                        >
-                          <span className={cn("ml-3 w-7 h-7 rounded-full border-2 inline-flex items-center justify-center text-sm font-black transition-all", isSelected ? "bg-primary border-primary text-white" : "border-white/20 text-slate-500")}>
-                            {String.fromCharCode(0x0627 + idx)}
-                          </span>
-                          {opt}
-                        </button>
+                        />
                       );
                     })}
                   </div>
 
-                  <div className="flex justify-between">
-                    <button onClick={() => goToQuestion(Math.max(0, currentQuestion - 1))} disabled={currentQuestion === 0} className="px-6 py-3 rounded-xl bg-white/5 text-white disabled:opacity-30 font-bold">
-                      السابق
-                    </button>
-                    {currentQuestion === lesson.quiz.questions.length - 1 ? (
-                      <button onClick={() => handleQuizSubmit()} disabled={submitQuiz.isPending} className="btn-accent px-10 py-3 rounded-xl">
-                        {submitQuiz.isPending ? "جاري الإرسال..." : "إنهاء الامتحان ✓"}
-                      </button>
-                    ) : (
-                      <button onClick={() => goToQuestion(currentQuestion + 1)} className="btn-primary px-10 py-3 rounded-xl">
-                        التالي
-                      </button>
+                  {/* ── Question Body ── */}
+                  <div className={cn("flex-1 overflow-y-auto", isFocusMode ? "px-8 py-6" : "p-5 pt-6")}>
+
+                    {/* Difficulty badge */}
+                    {currentQ?.difficulty && (
+                      <span className={cn(
+                        "inline-block text-xs font-bold px-3 py-1 rounded-full mb-4 border",
+                        currentQ.difficulty === "hard"
+                          ? "bg-red-500/15 text-red-400 border-red-500/30"
+                          : currentQ.difficulty === "easy"
+                            ? "bg-green-500/15 text-green-400 border-green-500/30"
+                            : "bg-amber-500/15 text-amber-400 border-amber-500/30"
+                      )}>
+                        {currentQ.difficulty === "hard" ? "🔴 صعب" : currentQ.difficulty === "easy" ? "🟢 سهل" : "🟡 متوسط"}
+                      </span>
+                    )}
+
+                    <h3 className="text-2xl text-white font-bold mb-6 leading-relaxed">
+                      {currentQ?.text}
+                    </h3>
+
+                    {/* Hint button */}
+                    {currentQ?.hint && !isQuestionLocked && (
+                      <div className="mb-5">
+                        {showHint ? (
+                          <motion.div
+                            initial={{ opacity: 0, scale: 0.97 }}
+                            animate={{ opacity: 1, scale: 1 }}
+                            className="flex items-start gap-3 bg-amber-500/10 border border-amber-500/25 rounded-xl p-4"
+                          >
+                            <Lightbulb className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+                            <p className="text-amber-300 text-sm leading-relaxed">{currentQ.hint}</p>
+                          </motion.div>
+                        ) : (
+                          <button
+                            onClick={handleHint}
+                            disabled={hintsLeft <= 0}
+                            className={cn(
+                              "flex items-center gap-2 px-4 py-2.5 rounded-xl border text-sm font-bold transition-all",
+                              hintsLeft > 0
+                                ? "bg-amber-500/10 border-amber-500/30 text-amber-400 hover:bg-amber-500/20 shadow-[0_0_10px_rgba(245,158,11,0.1)]"
+                                : "bg-white/5 border-white/10 text-slate-500 opacity-40 cursor-not-allowed"
+                            )}
+                          >
+                            <Lightbulb className="w-4 h-4" />
+                            طلب تلميح
+                            {hintsLeft <= 0 && <span className="text-xs">(نفدت)</span>}
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Answer options */}
+                    <div className="space-y-3 mb-4">
+                      {currentQ?.options.map((opt, idx) => {
+                        const isSelected = answers[qId] === idx;
+                        const isCorrectOpt = idx === currentQ.correctIndex;
+                        const showResult = isQuestionLocked;
+
+                        return (
+                          <button
+                            key={idx}
+                            onClick={() => handleAnswerSelect(qId, idx)}
+                            disabled={isQuestionLocked}
+                            className={cn(
+                              "w-full text-right p-5 rounded-xl border-2 transition-all font-bold text-lg",
+                              showResult
+                                ? isCorrectOpt
+                                  ? "bg-green-500/15 border-green-500/50 text-white"
+                                  : isSelected
+                                    ? "bg-red-500/15 border-red-500/50 text-white"
+                                    : "bg-black/20 border-white/5 text-white/40"
+                                : isSelected
+                                  ? "bg-primary/20 border-primary text-white shadow-[0_0_15px_rgba(14,165,233,0.2)]"
+                                  : "bg-black/20 border-white/5 text-white/80 hover:bg-white/5 hover:border-white/20"
+                            )}
+                          >
+                            <span className={cn(
+                              "ml-3 w-7 h-7 rounded-full border-2 inline-flex items-center justify-center text-sm font-black transition-all",
+                              showResult
+                                ? isCorrectOpt ? "bg-green-500 border-green-500 text-white" : isSelected ? "bg-red-500 border-red-500 text-white" : "border-white/10 text-slate-600"
+                                : isSelected ? "bg-primary border-primary text-white" : "border-white/20 text-slate-500"
+                            )}>
+                              {showResult && isCorrectOpt
+                                ? <CheckCircle className="w-4 h-4" />
+                                : showResult && isSelected && !isCorrectOpt
+                                  ? <XCircle className="w-4 h-4" />
+                                  : String.fromCharCode(0x0627 + idx)
+                              }
+                            </span>
+                            {opt}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Feedback Card */}
+                    <AnimatePresence>
+                      {feedback && isQuestionLocked && (
+                        <FeedbackCard
+                          correct={feedback.correct}
+                          explanation={feedback.explanation}
+                          onNext={handleFeedbackNext}
+                          isLast={isLastQuestion}
+                        />
+                      )}
+                    </AnimatePresence>
+
+                    {/* Navigation (only when no feedback) */}
+                    {!feedback && (
+                      <div className="flex justify-between mt-2">
+                        <button
+                          onClick={() => goToQuestion(Math.max(0, currentQuestion - 1))}
+                          disabled={currentQuestion === 0}
+                          className="px-6 py-3 rounded-xl bg-white/5 text-white disabled:opacity-30 font-bold"
+                        >
+                          السابق
+                        </button>
+                        {isLastQuestion ? (
+                          <button
+                            onClick={() => handleQuizSubmit()}
+                            disabled={submitQuiz.isPending || !isQuestionLocked}
+                            className="btn-accent px-10 py-3 rounded-xl disabled:opacity-50"
+                          >
+                            {submitQuiz.isPending ? "جاري الإرسال..." : "إنهاء الامتحان ✓"}
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => goToQuestion(currentQuestion + 1)}
+                            className="btn-primary px-10 py-3 rounded-xl"
+                          >
+                            التالي
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                 </div>

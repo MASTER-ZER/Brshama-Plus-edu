@@ -22,7 +22,16 @@ const GRADES = [
 ];
 
 type SlideItem = { id?: number; url: string; type: string; orderIndex: number; _local?: boolean };
-type Question = { id?: number; text: string; options: string[]; correctIndex: number };
+type Question = {
+  id?: number;
+  text: string;
+  options: string[];
+  correctIndex: number;
+  hint?: string;
+  correctExplanation?: string;
+  incorrectExplanation?: string;
+  difficulty?: "easy" | "medium" | "hard";
+};
 type LessonDetail = {
   id: number; title: string; description?: string;
   videoUrl?: string; videoThumbnail?: string; videoTitle?: string;
@@ -113,7 +122,7 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
 
   const removeSlide = (idx: number) => setSlides(prev => prev.filter((_, i) => i !== idx).map((s, i) => ({ ...s, orderIndex: i })));
 
-  const addQuestion = () => setQuiz(q => ({ ...q, questions: [...q.questions, { text: "", options: ["", "", "", ""], correctIndex: 0 }] }));
+  const addQuestion = () => setQuiz(q => ({ ...q, questions: [...q.questions, { text: "", options: ["", "", "", ""], correctIndex: 0, difficulty: "medium" as const, hint: "", correctExplanation: "", incorrectExplanation: "" }] }));
   const removeQuestion = (i: number) => setQuiz(q => ({ ...q, questions: q.questions.filter((_, idx) => idx !== i) }));
   const updateQuestion = (i: number, field: keyof Question, value: unknown) =>
     setQuiz(q => ({ ...q, questions: q.questions.map((qu, idx) => idx === i ? { ...qu, [field]: value } : qu) }));
@@ -146,6 +155,10 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
           text: item.question,
           options: item.options,
           correctIndex,
+          hint: item.hint || "",
+          correctExplanation: item.correct_explanation || item.correctExplanation || "",
+          incorrectExplanation: item.incorrect_explanation || item.incorrectExplanation || "",
+          difficulty: (item.difficulty === "easy" || item.difficulty === "hard") ? item.difficulty : "medium",
         };
       });
 
@@ -385,7 +398,7 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
               </div>
 
               <p className="text-slate-400 text-sm mb-4">
-                الصق JSON من ChatGPT/Gemini بالصيغة: <code className="text-purple-300 bg-black/40 px-2 py-1 rounded text-xs">[{"{question, options[], answer}"}]</code>
+                الصق JSON من ChatGPT/Gemini بالصيغة: <code className="text-purple-300 bg-black/40 px-2 py-1 rounded text-xs">[{"{question, options[], answer, hint?, correct_explanation?, incorrect_explanation?, difficulty?}"}]</code>
               </p>
 
               <textarea
@@ -477,7 +490,18 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
               {quiz.questions.map((q, qi) => (
                 <div key={qi} className="bg-black/40 border border-white/5 rounded-2xl p-5">
                   <div className="flex items-start justify-between mb-4">
-                    <span className="text-primary font-bold text-sm bg-primary/15 px-3 py-1 rounded-full">سؤال {qi + 1}</span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-primary font-bold text-sm bg-primary/15 px-3 py-1 rounded-full">سؤال {qi + 1}</span>
+                      <select
+                        value={q.difficulty || "medium"}
+                        onChange={e => updateQuestion(qi, "difficulty", e.target.value)}
+                        className="bg-black/40 border border-white/10 rounded-lg px-2 py-1 text-xs text-white focus:outline-none"
+                      >
+                        <option value="easy">سهل 🟢</option>
+                        <option value="medium">متوسط 🟡</option>
+                        <option value="hard">صعب 🔴</option>
+                      </select>
+                    </div>
                     <button onClick={() => removeQuestion(qi)} className="text-red-400 hover:text-red-300 p-1">
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -488,7 +512,7 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
                     className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-white placeholder:text-slate-600 focus:outline-none focus:border-primary/50 text-sm mb-4 resize-none h-20"
                     placeholder="نص السؤال..."
                   />
-                  <div className="space-y-2">
+                  <div className="space-y-2 mb-4">
                     {q.options.map((opt, oi) => (
                       <div key={oi} className="flex items-center gap-3">
                         <button
@@ -506,10 +530,31 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
                       </div>
                     ))}
                   </div>
-                  <p className="text-slate-500 text-xs mt-3 flex items-center gap-1">
+                  <p className="text-slate-500 text-xs mb-4 flex items-center gap-1">
                     <CheckSquare className="w-3 h-3" />
                     اضغط على الدائرة لتحديد الإجابة الصحيحة
                   </p>
+                  {/* Hint & Explanations */}
+                  <div className="space-y-2 border-t border-white/5 pt-4">
+                    <input
+                      value={q.hint || ""}
+                      onChange={e => updateQuestion(qi, "hint", e.target.value)}
+                      className="w-full bg-amber-500/5 border border-amber-500/20 rounded-lg p-2.5 text-amber-300 placeholder:text-amber-500/40 focus:outline-none focus:border-amber-500/50 text-xs"
+                      placeholder="💡 التلميح (hint) — اختياري"
+                    />
+                    <input
+                      value={q.correctExplanation || ""}
+                      onChange={e => updateQuestion(qi, "correctExplanation", e.target.value)}
+                      className="w-full bg-green-500/5 border border-green-500/20 rounded-lg p-2.5 text-green-300 placeholder:text-green-500/40 focus:outline-none focus:border-green-500/50 text-xs"
+                      placeholder="✅ شرح الإجابة الصحيحة — اختياري"
+                    />
+                    <input
+                      value={q.incorrectExplanation || ""}
+                      onChange={e => updateQuestion(qi, "incorrectExplanation", e.target.value)}
+                      className="w-full bg-red-500/5 border border-red-500/20 rounded-lg p-2.5 text-red-300 placeholder:text-red-500/40 focus:outline-none focus:border-red-500/50 text-xs"
+                      placeholder="❌ شرح الإجابة الخاطئة (تصحيح المفهوم) — اختياري"
+                    />
+                  </div>
                 </div>
               ))}
             </div>

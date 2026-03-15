@@ -13,5 +13,7 @@ export interface QuizResult {
   correctAnswers: number;
   averageTimePerQuestion: number;
   comprehensionRate: number;
+  hintsUsed?: number;
+  hardComprehension?: number | null;
   answers: QuizResultAnswersItem[];
 }
