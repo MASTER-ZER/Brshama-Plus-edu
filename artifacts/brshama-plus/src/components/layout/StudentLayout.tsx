@@ -1,28 +1,126 @@
-import { ReactNode, useEffect } from "react";
+import { ReactNode, useEffect, useRef } from "react";
 import { Link, useLocation } from "wouter";
-import { BookOpen, LogOut, User, Sun, Moon, Star } from "lucide-react";
+import { LogOut, Sun, Moon, Flame, User } from "lucide-react";
 import { useAuth, useAuthHeaders } from "@/hooks/use-auth";
 import { useGetCurrentUser } from "@workspace/api-client-react";
 import { cn } from "@/lib/utils";
 import { useTheme } from "next-themes";
 
-export function StudentLayout({ children, hideNav = false }: { children: ReactNode, hideNav?: boolean }) {
+/* ── Rank helper ───────────────────────────────────────────────── */
+function getRank(xp: number): { label: string; cls: string; color: string } {
+  if (xp >= 5000) return { label: "💎 داياموند", cls: "rank-diamond", color: "#00d4ff" };
+  if (xp >= 2000) return { label: "🥇 ذهبي",    cls: "rank-gold",    color: "#ffd700" };
+  if (xp >= 500)  return { label: "🥈 فضي",     cls: "rank-silver",  color: "#c0c0c0" };
+  return             { label: "🥉 برونز",    cls: "rank-bronze",  color: "#cd7f32" };
+}
+
+/* ── Animated mesh background ──────────────────────────────────── */
+function MeshBackground() {
+  return (
+    <div className="fixed inset-0 z-0 overflow-hidden pointer-events-none" aria-hidden>
+      {/* Deep base */}
+      <div className="absolute inset-0 bg-[#04071a]" />
+
+      {/* Animated orbs */}
+      <div
+        className="absolute -top-32 -right-32 w-[700px] h-[700px] rounded-full opacity-30"
+        style={{
+          background: "radial-gradient(circle, #3b0ff5 0%, transparent 70%)",
+          animation: "orb-float-1 18s ease-in-out infinite",
+          filter: "blur(60px)",
+        }}
+      />
+      <div
+        className="absolute top-1/2 -left-48 w-[600px] h-[600px] rounded-full opacity-25"
+        style={{
+          background: "radial-gradient(circle, #00b4f5 0%, transparent 70%)",
+          animation: "orb-float-2 22s ease-in-out infinite",
+          filter: "blur(70px)",
+        }}
+      />
+      <div
+        className="absolute -bottom-32 right-1/3 w-[500px] h-[500px] rounded-full opacity-20"
+        style={{
+          background: "radial-gradient(circle, #00f5a0 0%, transparent 70%)",
+          animation: "orb-float-3 26s ease-in-out infinite",
+          filter: "blur(80px)",
+        }}
+      />
+
+      {/* Circuit board / star overlay */}
+      <div
+        className="absolute inset-0 opacity-[0.035]"
+        style={{
+          backgroundImage: `
+            radial-gradient(circle, rgba(255,255,255,0.8) 1px, transparent 1px),
+            linear-gradient(rgba(100,200,255,0.3) 1px, transparent 1px),
+            linear-gradient(90deg, rgba(100,200,255,0.3) 1px, transparent 1px)
+          `,
+          backgroundSize: "80px 80px, 40px 40px, 40px 40px",
+        }}
+      />
+    </div>
+  );
+}
+
+/* ── Streak Badge ──────────────────────────────────────────────── */
+function StreakBadge({ streak }: { streak: number }) {
+  if (!streak || streak < 1) return null;
+  return (
+    <div className="flex items-center gap-1 bg-orange-500/15 border border-orange-500/30 rounded-full px-2.5 py-1">
+      <span
+        className="text-lg leading-none streak-fire"
+        style={{ filter: "drop-shadow(0 0 6px #ff6600) drop-shadow(0 0 12px #ff4400)" }}
+      >
+        🔥
+      </span>
+      <span className="text-xs font-black text-orange-400">{streak}</span>
+    </div>
+  );
+}
+
+/* ── Avatar with rank glow ─────────────────────────────────────── */
+function RankAvatar({ photoUrl, xp }: { photoUrl?: string; xp?: number }) {
+  const rank = getRank(xp ?? 0);
+  return (
+    <div className="relative">
+      {/* Rank ring */}
+      <div
+        className={cn("w-11 h-11 rounded-full p-[2px]", rank.cls)}
+        style={{ background: `conic-gradient(${rank.color}, transparent, ${rank.color})` }}
+      >
+        <div className="w-full h-full rounded-full overflow-hidden border-[1.5px] border-black/40">
+          {photoUrl ? (
+            <img src={photoUrl} alt="الصورة" className="w-full h-full object-cover" />
+          ) : (
+            <div className="w-full h-full bg-primary/20 flex items-center justify-center text-primary">
+              <User className="w-5 h-5" />
+            </div>
+          )}
+        </div>
+      </div>
+      {/* Rank label tooltip */}
+      <div className="absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap text-[9px] font-black text-white/70 bg-black/60 backdrop-blur px-1.5 py-0.5 rounded-full border border-white/10 pointer-events-none select-none">
+        {rank.label}
+      </div>
+    </div>
+  );
+}
+
+/* ── Main Layout ───────────────────────────────────────────────── */
+export function StudentLayout({ children, hideNav = false }: { children: ReactNode; hideNav?: boolean }) {
   const [, setLocation] = useLocation();
   const { token, logout, setUser } = useAuth();
   const headers = useAuthHeaders();
+  const { theme, setTheme } = useTheme();
 
   const { data: user, isLoading, isError } = useGetCurrentUser({
-    query: {
-      enabled: !!token,
-      retry: false,
-    },
-    ...headers
+    query: { enabled: !!token, retry: false },
+    ...headers,
   });
 
   useEffect(() => {
-    if (isError || (!token && !isLoading)) {
-      logout();
-    }
+    if (isError || (!token && !isLoading)) logout();
     if (user) {
       setUser(user);
       if (!user.onboardingCompleted && window.location.pathname !== "/onboarding") {
@@ -31,65 +129,95 @@ export function StudentLayout({ children, hideNav = false }: { children: ReactNo
     }
   }, [user, isError, token, isLoading, setLocation, logout, setUser]);
 
-  const { theme, setTheme } = useTheme();
-
   if (isLoading && token) {
-    return <div className="min-h-screen flex items-center justify-center text-white">جاري التحميل...</div>;
+    return (
+      <div className="min-h-screen flex items-center justify-center relative">
+        <MeshBackground />
+        <div className="relative z-10 flex flex-col items-center gap-4">
+          <div className="relative w-16 h-16">
+            <div className="absolute inset-0 rounded-full border-2 border-primary/20 animate-ping" />
+            <div className="absolute inset-1 rounded-full border-2 border-t-primary border-transparent animate-spin" />
+          </div>
+          <p className="text-white/50 text-sm">جاري التحميل...</p>
+        </div>
+      </div>
+    );
   }
 
   const profilePhoto = (user as any)?.profilePhoto;
+  const xp = (user as any)?.xp ?? 0;
+  const streak = (user as any)?.streak ?? 3; // default for display
 
   return (
-    <div className="min-h-screen relative flex flex-col font-sans dark:bg-[#0a0f1e] bg-slate-50 transition-colors" dir="rtl">
-      {/* Dynamic Background Image */}
-      <div
-        className="fixed inset-0 z-[-1] bg-cover bg-center opacity-20 mix-blend-screen pointer-events-none"
-        style={{ backgroundImage: `url(${import.meta.env.BASE_URL}images/hero-bg.png)` }}
-      />
+    <div className="min-h-screen relative flex flex-col font-sans" dir="rtl">
+      <MeshBackground />
 
       {!hideNav && (
-        <header className="sticky top-0 z-40 glass-panel border-b-0 border-white/10 rounded-b-3xl px-6 py-4 mx-4 mt-2 mb-6 flex items-center justify-between">
-          <Link href="/home" className="flex items-center gap-3 group">
-            <img src={`${import.meta.env.BASE_URL}images/logo.png`} alt="Logo" className="w-10 h-10 group-hover:scale-110 transition-transform" />
-            <h1 className="text-xl font-bold bg-gradient-to-l from-white to-white/70 bg-clip-text text-transparent hidden sm:block">
-              برشامة بلس
-            </h1>
-          </Link>
-
-          <nav className="flex items-center gap-4">
-            <button
-              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-              className="p-2 rounded-full text-white/60 hover:text-accent hover:bg-white/10 transition-colors"
-              title="تبديل الوضع"
-            >
-              {theme === "dark" ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
-            </button>
-            <div className="w-px h-8 bg-white/10" />
-            <div className="flex items-center gap-3">
-              <div className="flex flex-col items-end hidden sm:flex">
-                <span className="text-sm font-bold text-white">{user?.fullName || "طالب"}</span>
-                <span className="text-xs text-white/50">{user?.grade || ""}</span>
-              </div>
-              {profilePhoto ? (
+        <header className="sticky top-0 z-40 mx-3 mt-3 mb-4">
+          <div
+            className="flex items-center justify-between px-5 py-3 rounded-[28px]"
+            style={{
+              background: "rgba(255,255,255,0.04)",
+              backdropFilter: "blur(32px) saturate(180%)",
+              WebkitBackdropFilter: "blur(32px) saturate(180%)",
+              border: "1px solid rgba(255,255,255,0.10)",
+              boxShadow: "0 8px 32px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.06)",
+            }}
+          >
+            {/* Logo */}
+            <Link href="/home" className="flex items-center gap-2.5 group">
+              <div className="relative">
+                <div className="absolute inset-0 rounded-full bg-primary/40 blur-md group-hover:blur-lg transition-all" />
                 <img
-                  src={profilePhoto}
-                  alt="صورة الملف الشخصي"
-                  className="w-10 h-10 rounded-full object-cover border-2 border-primary/50"
+                  src={`${import.meta.env.BASE_URL}images/logo.png`}
+                  alt="Logo"
+                  className="w-9 h-9 relative z-10 group-hover:scale-110 transition-transform"
                 />
-              ) : (
-                <div className="w-10 h-10 rounded-full bg-primary/20 border border-primary/50 flex items-center justify-center text-primary">
-                  <User className="w-5 h-5" />
-                </div>
-              )}
-              <button onClick={logout} className="p-2 text-white/50 hover:text-destructive transition-colors rounded-full hover:bg-white/5">
-                <LogOut className="w-5 h-5" />
+              </div>
+              <span className="text-lg font-black hidden sm:block"
+                style={{
+                  background: "linear-gradient(135deg, #fff 0%, #a78bfa 50%, #00d4ff 100%)",
+                  WebkitBackgroundClip: "text",
+                  WebkitTextFillColor: "transparent",
+                  backgroundClip: "text",
+                }}
+              >
+                برشامة بلس
+              </span>
+            </Link>
+
+            {/* Right actions */}
+            <div className="flex items-center gap-3">
+              <StreakBadge streak={streak} />
+
+              <button
+                onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+                className="p-2 rounded-xl text-white/50 hover:text-white hover:bg-white/10 transition-all"
+              >
+                {theme === "dark" ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              </button>
+
+              <div className="w-px h-6 bg-white/10" />
+
+              <div className="hidden sm:flex flex-col items-end">
+                <span className="text-sm font-black text-white leading-tight">{user?.fullName || "طالب"}</span>
+                <span className="text-[10px] text-white/40">{user?.grade || ""}</span>
+              </div>
+
+              <RankAvatar photoUrl={profilePhoto} xp={xp} />
+
+              <button
+                onClick={logout}
+                className="p-2 text-white/30 hover:text-red-400 transition-colors rounded-xl hover:bg-red-500/10"
+              >
+                <LogOut className="w-4 h-4" />
               </button>
             </div>
-          </nav>
+          </div>
         </header>
       )}
 
-      <main className={cn("flex-1", !hideNav && "container mx-auto px-4 pb-12")}>
+      <main className={cn("flex-1 relative z-10", !hideNav && "container mx-auto px-4 pb-16")}>
         {children}
       </main>
     </div>

@@ -167,20 +167,26 @@ function QuizResultsScreen({ result, quizTitle, onRetry }: { result: QuizResult;
 function HintCounter({ hintsLeft }: { hintsLeft: number }) {
   return (
     <div className="flex items-center gap-1.5">
-      {[...Array(MAX_HINTS)].map((_, i) => (
-        <div
-          key={i}
-          className={cn(
-            "w-7 h-7 rounded-full border-2 flex items-center justify-center transition-all duration-300",
-            i < hintsLeft
-              ? "border-amber-400/80 bg-amber-400/20 shadow-[0_0_8px_rgba(245,158,11,0.4)]"
-              : "border-white/10 bg-white/5 opacity-30"
-          )}
-        >
-          <Lightbulb className={cn("w-3.5 h-3.5", i < hintsLeft ? "text-amber-400" : "text-slate-600")} />
-        </div>
-      ))}
-      <span className="text-xs font-bold text-amber-400/80 mr-1">{hintsLeft}/{MAX_HINTS}</span>
+      {[...Array(MAX_HINTS)].map((_, i) => {
+        const active = i < hintsLeft;
+        return (
+          <div
+            key={i}
+            className="w-8 h-8 rounded-full flex items-center justify-center text-base transition-all duration-500 border"
+            style={{
+              borderColor: active ? "rgba(251,191,36,0.6)" : "rgba(255,255,255,0.08)",
+              background: active ? "rgba(251,191,36,0.15)" : "rgba(255,255,255,0.03)",
+              boxShadow: active ? "0 0 10px rgba(251,191,36,0.5), 0 0 20px rgba(251,191,36,0.25)" : "none",
+              opacity: active ? 1 : 0.3,
+              filter: active ? "none" : "grayscale(1)",
+              animation: active ? "neon-pulse 2s ease-in-out infinite" : "none",
+            }}
+          >
+            {active ? "⚡" : "💀"}
+          </div>
+        );
+      })}
+      <span className="text-xs font-black text-amber-400/70 mr-1">{hintsLeft} تلميح</span>
     </div>
   );
 }
@@ -203,36 +209,39 @@ function FeedbackCard({
       initial={{ opacity: 0, y: 24 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: 16 }}
-      transition={{ type: "spring", stiffness: 380, damping: 30 }}
-      className={cn(
-        "rounded-2xl border p-5 mt-4",
-        correct
-          ? "bg-green-500/10 border-green-500/30 shadow-[0_0_20px_rgba(34,197,94,0.12)]"
-          : "bg-red-500/10 border-red-500/30 shadow-[0_0_20px_rgba(239,68,68,0.12)]"
-      )}
+      transition={{ type: "spring", stiffness: 400, damping: 28 }}
+      className="rounded-2xl mt-4 overflow-hidden"
+      style={{
+        background: correct ? "rgba(34,197,94,0.10)" : "rgba(239,68,68,0.10)",
+        border: `1px solid ${correct ? "rgba(34,197,94,0.35)" : "rgba(239,68,68,0.35)"}`,
+        boxShadow: correct ? "0 0 24px rgba(34,197,94,0.18)" : "0 0 24px rgba(239,68,68,0.18)",
+      }}
     >
-      <div className="flex items-start gap-3 mb-4">
-        <div className={cn("w-9 h-9 rounded-full flex items-center justify-center shrink-0", correct ? "bg-green-500/20" : "bg-red-500/20")}>
-          {correct ? <CheckCircle className="w-5 h-5 text-green-400" /> : <XCircle className="w-5 h-5 text-red-400" />}
-        </div>
-        <div className="flex-1">
-          <p className={cn("font-black text-base mb-1", correct ? "text-green-400" : "text-red-400")}>
-            {correct ? "إجابة صحيحة! 🎉" : "إجابة خاطئة"}
-          </p>
-          {explanation && (
-            <p className="text-white/80 text-sm leading-relaxed">{explanation}</p>
-          )}
-          {!explanation && !correct && (
-            <p className="text-white/60 text-sm">راجع الشرح في الدرس لتفهم الإجابة الصحيحة.</p>
-          )}
+      {/* Coach bubble header */}
+      <div className="px-5 pt-5 pb-4">
+        <div className="flex items-start gap-3 mb-4">
+          <div className="text-4xl shrink-0">{correct ? "🎓" : "🤔"}</div>
+          <div className="flex-1">
+            <p className="font-black text-base mb-1" style={{ color: correct ? "#4ade80" : "#f87171" }}>
+              {correct ? "ممتاز! إجابة صحيحة 🎉" : "تعلّم من الخطأ 💪"}
+            </p>
+            {explanation ? (
+              <p className="text-white/75 text-sm leading-relaxed">{explanation}</p>
+            ) : !correct ? (
+              <p className="text-white/50 text-sm">راجع الشرح في الفيديو لتفهم الإجابة الصحيحة.</p>
+            ) : null}
+          </div>
         </div>
       </div>
+      {/* Action button */}
       <button
         onClick={onNext}
-        className={cn(
-          "w-full py-3 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2",
-          correct ? "bg-green-500/20 hover:bg-green-500/30 text-green-300 border border-green-500/30" : "bg-red-500/20 hover:bg-red-500/30 text-red-300 border border-red-500/30"
-        )}
+        className="w-full py-3.5 font-black text-sm transition-all flex items-center justify-center gap-2 border-t"
+        style={{
+          background: correct ? "rgba(34,197,94,0.15)" : "rgba(239,68,68,0.15)",
+          borderColor: correct ? "rgba(34,197,94,0.25)" : "rgba(239,68,68,0.25)",
+          color: correct ? "#86efac" : "#fca5a5",
+        }}
       >
         {isLast ? "إنهاء الامتحان ✓" : "السؤال التالي"}
         {!isLast && <ChevronLeft className="w-4 h-4" />}
@@ -723,40 +732,65 @@ export default function LessonPage() {
                         const isSelected = answers[qId] === idx;
                         const isCorrectOpt = idx === currentQ.correctIndex;
                         const showResult = isQuestionLocked;
+                        const isWrongSelected = showResult && isSelected && !isCorrectOpt;
+                        const isGolden = showResult && isCorrectOpt;
 
                         return (
-                          <button
+                          <motion.button
                             key={idx}
                             onClick={() => handleAnswerSelect(qId, idx)}
                             disabled={isQuestionLocked}
-                            className={cn(
-                              "w-full text-right p-5 rounded-xl border-2 transition-all font-bold text-lg",
-                              showResult
-                                ? isCorrectOpt
-                                  ? "bg-green-500/15 border-green-500/50 text-white"
+                            animate={isWrongSelected ? { x: [0, -6, 6, -4, 4, 0] } : {}}
+                            transition={isWrongSelected ? { duration: 0.4, ease: "easeInOut" } : {}}
+                            className="w-full text-right p-5 rounded-2xl font-bold text-base transition-all duration-300"
+                            style={{
+                              background: isGolden
+                                ? "linear-gradient(135deg, rgba(251,191,36,0.18), rgba(245,158,11,0.10))"
+                                : isWrongSelected
+                                  ? "rgba(239,68,68,0.12)"
+                                  : showResult && !isCorrectOpt
+                                    ? "rgba(0,0,0,0.15)"
+                                    : isSelected
+                                      ? "rgba(124,58,237,0.18)"
+                                      : "rgba(255,255,255,0.04)",
+                              border: `2px solid ${
+                                isGolden ? "rgba(251,191,36,0.6)"
+                                  : isWrongSelected ? "rgba(239,68,68,0.5)"
+                                    : showResult && !isCorrectOpt ? "rgba(255,255,255,0.04)"
+                                      : isSelected ? "rgba(124,58,237,0.7)"
+                                        : "rgba(255,255,255,0.07)"
+                              }`,
+                              color: showResult && !isCorrectOpt && !isSelected ? "rgba(255,255,255,0.3)" : "white",
+                              boxShadow: isGolden
+                                ? "0 0 20px rgba(251,191,36,0.3), 0 0 40px rgba(251,191,36,0.15)"
+                                : isWrongSelected
+                                  ? "0 0 18px rgba(239,68,68,0.25)"
                                   : isSelected
-                                    ? "bg-red-500/15 border-red-500/50 text-white"
-                                    : "bg-black/20 border-white/5 text-white/40"
-                                : isSelected
-                                  ? "bg-primary/20 border-primary text-white shadow-[0_0_15px_rgba(14,165,233,0.2)]"
-                                  : "bg-black/20 border-white/5 text-white/80 hover:bg-white/5 hover:border-white/20"
-                            )}
+                                    ? "0 0 15px rgba(124,58,237,0.25)"
+                                    : "none",
+                              animation: isWrongSelected ? "glitch 0.3s 0.15s 1 forwards" : "none",
+                            }}
                           >
-                            <span className={cn(
-                              "ml-3 w-7 h-7 rounded-full border-2 inline-flex items-center justify-center text-sm font-black transition-all",
-                              showResult
-                                ? isCorrectOpt ? "bg-green-500 border-green-500 text-white" : isSelected ? "bg-red-500 border-red-500 text-white" : "border-white/10 text-slate-600"
-                                : isSelected ? "bg-primary border-primary text-white" : "border-white/20 text-slate-500"
-                            )}>
-                              {showResult && isCorrectOpt
-                                ? <CheckCircle className="w-4 h-4" />
-                                : showResult && isSelected && !isCorrectOpt
-                                  ? <XCircle className="w-4 h-4" />
-                                  : String.fromCharCode(0x0627 + idx)
-                              }
+                            <span className="flex items-center gap-3">
+                              <span
+                                className="w-7 h-7 rounded-full border-2 inline-flex items-center justify-center text-sm font-black shrink-0 transition-all"
+                                style={{
+                                  background: isGolden ? "#fbbf24" : isWrongSelected ? "#ef4444" : isSelected ? "rgba(124,58,237,0.8)" : "transparent",
+                                  borderColor: isGolden ? "#fbbf24" : isWrongSelected ? "#ef4444" : isSelected ? "rgba(124,58,237,0.9)" : "rgba(255,255,255,0.2)",
+                                  color: isGolden || isWrongSelected || isSelected ? "white" : "rgba(255,255,255,0.3)",
+                                }}
+                              >
+                                {showResult && isCorrectOpt
+                                  ? <CheckCircle className="w-4 h-4" />
+                                  : showResult && isSelected && !isCorrectOpt
+                                    ? <XCircle className="w-4 h-4" />
+                                    : String.fromCharCode(0x0627 + idx)
+                                }
+                              </span>
+                              {opt}
+                              {isGolden && <span className="mr-auto text-amber-400 text-lg">✨</span>}
                             </span>
-                            {opt}
-                          </button>
+                          </motion.button>
                         );
                       })}
                     </div>
