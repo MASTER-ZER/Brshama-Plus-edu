@@ -1,9 +1,8 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&display=swap');
 
 @custom-variant dark (&:is(.dark *));
-
-@import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&display=swap');
 
 @theme inline {
   --color-background: hsl(var(--background));
@@ -26,6 +25,26 @@
 }
 
 :root {
+  --background: 210 20% 97%;
+  --foreground: 222 47% 11%;
+  --border: 214 32% 88%;
+  --card: 0 0% 100%;
+  --card-foreground: 222 47% 11%;
+  --input: 214 32% 91%;
+  --ring: 199 89% 48%;
+  --primary: 199 89% 48%;
+  --primary-foreground: 0 0% 100%;
+  --muted: 210 20% 93%;
+  --muted-foreground: 215 16% 47%;
+  --accent: 210 20% 93%;
+  --accent-foreground: 222 47% 11%;
+  --destructive: 0 72% 51%;
+  --destructive-foreground: 0 0% 100%;
+  --radius: 0.75rem;
+  --app-font-sans: 'Cairo', sans-serif;
+}
+
+.dark {
   --background: 234 20% 7%;
   --foreground: 210 40% 95%;
   --border: 234 15% 15%;
@@ -41,8 +60,6 @@
   --accent-foreground: 210 40% 90%;
   --destructive: 0 72% 51%;
   --destructive-foreground: 0 0% 100%;
-  --radius: 0.75rem;
-  --app-font-sans: 'Cairo', sans-serif;
 }
 
 @layer base {
