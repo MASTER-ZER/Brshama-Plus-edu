@@ -29,6 +29,7 @@ export const lessonsTable = pgTable("lessons", {
   description: text("description"),
   orderIndex: integer("order_index").notNull().default(0),
   videoUrl: text("video_url"),
+  videoUrls: text("video_urls"),
   videoThumbnail: text("video_thumbnail"),
   videoTitle: text("video_title"),
   createdAt: timestamp("created_at").defaultNow().notNull(),

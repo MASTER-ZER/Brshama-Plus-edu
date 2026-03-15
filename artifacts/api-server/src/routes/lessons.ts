@@ -39,15 +39,27 @@ router.get("/:lessonId", authenticate, async (req: AuthRequest, res) => {
         text: q.text,
         options: q.options,
         correctIndex: q.correctIndex,
+        difficulty: q.difficulty || "medium",
+        hint: q.hint || null,
+        correctExplanation: q.correctExplanation || null,
+        incorrectExplanation: q.incorrectExplanation || null,
       })),
     };
   }
+
+  // Parse multiple video URLs
+  let videoUrls: string[] = [];
+  if ((lesson as any).videoUrls) {
+    try { videoUrls = JSON.parse((lesson as any).videoUrls); } catch { videoUrls = []; }
+  }
+  if (videoUrls.length === 0 && lesson.videoUrl) videoUrls = [lesson.videoUrl];
 
   return res.json({
     id: lesson.id,
     title: lesson.title,
     description: lesson.description,
     videoUrl: lesson.videoUrl,
+    videoUrls,
     videoThumbnail: lesson.videoThumbnail,
     videoTitle: lesson.videoTitle,
     slides: slides.sort((a, b) => a.orderIndex - b.orderIndex).map(s => ({

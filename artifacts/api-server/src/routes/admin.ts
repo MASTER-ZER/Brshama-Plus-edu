@@ -307,11 +307,16 @@ router.post("/units/:unitId/lessons", async (req, res) => {
 });
 
 router.put("/lessons/:lessonId", async (req, res) => {
-  const { title, description, orderIndex, videoUrl, videoThumbnail, videoTitle, slides } = req.body;
+  const { title, description, orderIndex, videoUrl, videoUrls, videoThumbnail, videoTitle, slides } = req.body;
   const lessonId = parseInt(req.params.lessonId);
 
+  // Determine primary videoUrl from videoUrls array or legacy field
+  const urls: string[] = Array.isArray(videoUrls) ? videoUrls.filter(Boolean) : (videoUrl ? [videoUrl] : []);
+  const primaryUrl = urls[0] || null;
+  const urlsJson = urls.length > 0 ? JSON.stringify(urls) : null;
+
   const [lesson] = await db.update(lessonsTable)
-    .set({ title, description, orderIndex, videoUrl, videoThumbnail, videoTitle })
+    .set({ title, description, orderIndex, videoUrl: primaryUrl, videoThumbnail, videoTitle, ...(urlsJson !== null ? { videoUrls: urlsJson } as any : {}) })
     .where(eq(lessonsTable.id, lessonId))
     .returning();
 
@@ -448,15 +453,27 @@ router.get("/lessons/:lessonId/full", async (req, res) => {
         text: q.text,
         options: q.options,
         correctIndex: q.correctIndex,
+        difficulty: q.difficulty || "medium",
+        hint: q.hint || "",
+        correctExplanation: q.correctExplanation || "",
+        incorrectExplanation: q.incorrectExplanation || "",
       })),
     };
   }
+
+  // Parse stored videoUrls JSON; fall back to single videoUrl
+  let videoUrls: string[] = [];
+  if ((lesson as any).videoUrls) {
+    try { videoUrls = JSON.parse((lesson as any).videoUrls); } catch { videoUrls = []; }
+  }
+  if (videoUrls.length === 0 && lesson.videoUrl) videoUrls = [lesson.videoUrl];
 
   return res.json({
     id: lesson.id,
     title: lesson.title,
     description: lesson.description,
     videoUrl: lesson.videoUrl,
+    videoUrls,
     videoThumbnail: lesson.videoThumbnail,
     videoTitle: lesson.videoTitle,
     slides: slides.sort((a, b) => a.orderIndex - b.orderIndex).map(s => ({

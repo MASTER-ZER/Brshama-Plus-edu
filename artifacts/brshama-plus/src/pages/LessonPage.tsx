@@ -253,6 +253,7 @@ export default function LessonPage() {
   const [isFocusMode, setIsFocusMode] = useState(false);
   const [activeTab, setActiveTab] = useState<"video" | "slides" | "quiz">("video");
   const [currentSlide, setCurrentSlide] = useState(0);
+  const [activeVideoIndex, setActiveVideoIndex] = useState(0);
 
   // Quiz state
   const [quizStarted, setQuizStarted] = useState(false);
@@ -406,7 +407,12 @@ export default function LessonPage() {
     );
   }
 
-  const ytMatch = lesson.videoUrl?.match(/(?:v=|\/)([0-9A-Za-z_-]{11}).*/);
+  // Support multiple video URLs
+  const videoUrls: string[] = (lesson as any).videoUrls?.length
+    ? (lesson as any).videoUrls
+    : lesson.videoUrl ? [lesson.videoUrl] : [];
+  const activeVideoUrl = videoUrls[activeVideoIndex] || "";
+  const ytMatch = activeVideoUrl.match(/(?:v=|\/)([0-9A-Za-z_-]{11}).*/);
   const ytId = ytMatch ? ytMatch[1] : null;
   const formatTime = (s: number) => `${Math.floor(s / 60).toString().padStart(2, "0")}:${(s % 60).toString().padStart(2, "0")}`;
 
@@ -454,27 +460,77 @@ export default function LessonPage() {
           {/* VIDEO TAB */}
           {activeTab === "video" && (
             <div>
-              {ytId ? (
-                <div className={cn("rounded-3xl overflow-hidden bg-black shadow-2xl relative transition-all duration-500", isFocusMode ? "h-full w-full rounded-none" : "aspect-video")}>
-                  <YouTube
-                    videoId={ytId}
-                    className="w-full h-full absolute inset-0"
-                    opts={{ width: "100%", height: "100%", playerVars: { autoplay: 0, modestbranding: 1, rel: 0 } }}
-                    onPlay={() => setIsFocusMode(true)}
-                    onPause={() => setIsFocusMode(false)}
-                    onEnd={() => setIsFocusMode(false)}
-                  />
-                  {isFocusMode && (
-                    <button onClick={() => setIsFocusMode(false)} className="absolute top-4 right-4 bg-white/10 hover:bg-white/20 text-white backdrop-blur px-4 py-2 rounded-lg z-50 border border-white/20 text-sm font-bold">
-                      ✕ إنهاء وضع التركيز
-                    </button>
-                  )}
-                </div>
-              ) : (
+              {videoUrls.length === 0 ? (
                 <div className="glass-panel rounded-3xl p-16 text-center">
                   <Video className="w-16 h-16 text-slate-500 mx-auto mb-4" />
                   <p className="text-slate-400 text-lg">لم يُضف الفيديو بعد</p>
                 </div>
+              ) : (
+                <>
+                  {/* Video player */}
+                  {ytId ? (
+                    <div className={cn("rounded-3xl overflow-hidden bg-black shadow-2xl relative transition-all duration-500", isFocusMode ? "h-full w-full rounded-none" : "aspect-video")}>
+                      <YouTube
+                        key={ytId}
+                        videoId={ytId}
+                        className="w-full h-full absolute inset-0"
+                        opts={{ width: "100%", height: "100%", playerVars: { autoplay: 0, modestbranding: 1, rel: 0 } }}
+                        onPlay={() => setIsFocusMode(true)}
+                        onPause={() => setIsFocusMode(false)}
+                        onEnd={() => {
+                          setIsFocusMode(false);
+                          // Auto-advance to next video
+                          if (activeVideoIndex < videoUrls.length - 1) setActiveVideoIndex(i => i + 1);
+                        }}
+                      />
+                      {isFocusMode && (
+                        <button onClick={() => setIsFocusMode(false)} className="absolute top-4 right-4 bg-white/10 hover:bg-white/20 text-white backdrop-blur px-4 py-2 rounded-lg z-50 border border-white/20 text-sm font-bold">
+                          ✕ إنهاء وضع التركيز
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="glass-panel rounded-3xl p-10 text-center">
+                      <AlertCircle className="w-10 h-10 text-red-400 mx-auto mb-3" />
+                      <p className="text-slate-400">رابط الفيديو غير صالح</p>
+                    </div>
+                  )}
+
+                  {/* Playlist selector — shown only when there are multiple videos */}
+                  {videoUrls.length > 1 && (
+                    <div className="mt-4 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                      {videoUrls.map((url, i) => {
+                        const vid = url.match(/(?:v=|\/)([0-9A-Za-z_-]{11})/)?.[1];
+                        return (
+                          <button
+                            key={i}
+                            onClick={() => setActiveVideoIndex(i)}
+                            className={cn(
+                              "relative rounded-2xl overflow-hidden border-2 transition-all text-right",
+                              i === activeVideoIndex
+                                ? "border-primary shadow-[0_0_12px_rgba(14,165,233,0.4)] scale-[1.02]"
+                                : "border-white/10 hover:border-white/30 opacity-70 hover:opacity-100"
+                            )}
+                            style={{ aspectRatio: "16/9" }}
+                          >
+                            {vid ? (
+                              <img src={`https://img.youtube.com/vi/${vid}/hqdefault.jpg`} alt={`فيديو ${i + 1}`} className="w-full h-full object-cover" />
+                            ) : (
+                              <div className="w-full h-full bg-black/60 flex items-center justify-center">
+                                <Video className="w-6 h-6 text-slate-500" />
+                              </div>
+                            )}
+                            <div className="absolute inset-0 bg-black/40 flex items-end p-2">
+                              <span className={cn("text-xs font-black px-2 py-0.5 rounded-full", i === activeVideoIndex ? "bg-primary text-white" : "bg-black/60 text-white/70")}>
+                                {i + 1}
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
               )}
             </div>
           )}

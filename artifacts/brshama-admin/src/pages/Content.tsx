@@ -70,8 +70,8 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
   const [detail, setDetail] = useState<LessonDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [ytUrl, setYtUrl] = useState("");
-  const [ytFetching, setYtFetching] = useState(false);
+  // Multiple YouTube URLs
+  const [ytUrls, setYtUrls] = useState<string[]>([""]);
   const [slides, setSlides] = useState<SlideItem[]>([]);
   const [uploading, setUploading] = useState(false);
   const [quiz, setQuiz] = useState<{ title: string; timeLimitMinutes: number; questions: Question[] }>({ title: "", timeLimitMinutes: 30, questions: [] });
@@ -86,20 +86,19 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
     apiFetch(`/admin/lessons/${lessonId}/full`).then(d => {
       setDetail(d);
       setTitle(d.title);
-      setYtUrl(d.videoUrl || "");
+      // Load videoUrls array (API returns [] if none)
+      const urls: string[] = d.videoUrls && d.videoUrls.length > 0 ? d.videoUrls : (d.videoUrl ? [d.videoUrl] : [""]);
+      setYtUrls(urls.length > 0 ? urls : [""]);
       setSlides(d.slides || []);
       if (d.quiz) setQuiz({ title: d.quiz.title, timeLimitMinutes: d.quiz.timeLimitMinutes, questions: d.quiz.questions || [] });
       setLoading(false);
     });
   }, [lessonId]);
 
-  const fetchYT = async () => {
-    if (!ytUrl) return;
-    setYtFetching(true);
-    const info = await fetchYTInfo(ytUrl);
-    if (info && detail) setDetail(d => d ? { ...d, videoThumbnail: info.thumbnail } : d);
-    setYtFetching(false);
-  };
+  const addYtUrl = () => setYtUrls(u => [...u, ""]);
+  const removeYtUrl = (i: number) => setYtUrls(u => u.filter((_, idx) => idx !== i).concat(u.length === 1 ? [""] : []));
+  const updateYtUrl = (i: number, val: string) => setYtUrls(u => u.map((v, idx) => idx === i ? val : v));
+  const getYtId = (url: string) => url.match(/(?:v=|\/)([0-9A-Za-z_-]{11})/)?.[1] || null;
 
   const handleSlideUpload = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -181,13 +180,15 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
 
   const saveAll = async () => {
     setSaving(true);
+    const validUrls = ytUrls.filter(u => u.trim());
     try {
       // Save lesson
       await apiFetch(`/admin/lessons/${lessonId}`, {
         method: "PUT",
         body: JSON.stringify({
           title,
-          videoUrl: ytUrl || null,
+          videoUrls: validUrls,
+          videoUrl: validUrls[0] || null,
           videoThumbnail: detail?.videoThumbnail || null,
           videoTitle: detail?.videoTitle || null,
           slides: slides.map((s, i) => ({ url: s.url, type: s.type || "image", orderIndex: i })),
@@ -215,8 +216,6 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
       <Loader2 className="w-8 h-8 text-primary animate-spin" />
     </div>
   );
-
-  const ytId = ytUrl?.match(/(?:v=|\/)([0-9A-Za-z_-]{11})/)?.[1];
 
   return (
     <div className="flex-1 flex flex-col bg-[#0a0a12] border-r border-white/5 overflow-hidden">
@@ -260,54 +259,91 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
 
         {/* VIDEO TAB */}
         {tab === "video" && (
-          <div className="space-y-6 max-w-2xl">
-            <div>
-              <label className="text-slate-400 text-sm font-bold mb-2 block">رابط يوتيوب</label>
-              <div className="flex gap-2">
-                <input
-                  type="url"
-                  placeholder="https://www.youtube.com/watch?v=..."
-                  value={ytUrl}
-                  onChange={e => setYtUrl(e.target.value)}
-                  className="flex-1 bg-black/40 border border-white/10 rounded-xl p-3 text-white placeholder:text-slate-600 focus:outline-none focus:border-primary/50 text-sm"
-                  dir="ltr"
-                />
-                <button
-                  onClick={fetchYT}
-                  disabled={ytFetching || !ytUrl}
-                  className="bg-primary/20 text-primary hover:bg-primary hover:text-white disabled:opacity-40 px-4 rounded-xl transition-all flex items-center gap-2 text-sm font-bold"
-                >
-                  {ytFetching ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-                  جلب تلقائي
-                </button>
-              </div>
+          <div className="space-y-4 max-w-3xl">
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-slate-400 text-sm font-bold flex items-center gap-2">
+                <Video className="w-4 h-4 text-red-400" />
+                روابط يوتيوب ({ytUrls.filter(u => u.trim()).length} رابط)
+              </label>
+              <button
+                onClick={addYtUrl}
+                className="flex items-center gap-1.5 bg-primary/15 hover:bg-primary/25 text-primary text-xs font-bold px-3 py-1.5 rounded-lg transition-all"
+              >
+                <Plus className="w-3.5 h-3.5" /> إضافة رابط آخر
+              </button>
             </div>
 
-            {ytId && (
-              <div className="relative rounded-2xl overflow-hidden bg-black aspect-video shadow-2xl border border-white/10">
-                <img
-                  src={`https://img.youtube.com/vi/${ytId}/hqdefault.jpg`}
-                  alt="thumbnail"
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute inset-0 flex items-center justify-center bg-black/40">
-                  <div className="w-16 h-16 rounded-full bg-red-600/90 flex items-center justify-center shadow-2xl">
-                    <Play className="w-7 h-7 text-white fill-white mr-[-2px]" />
+            <div className="space-y-3">
+              {ytUrls.map((url, i) => {
+                const ytId = getYtId(url);
+                return (
+                  <div key={i} className="bg-black/30 border border-white/5 rounded-2xl p-4">
+                    <div className="flex items-center gap-2 mb-3">
+                      <span className="text-xs font-black text-slate-500 bg-black/40 w-6 h-6 rounded-full flex items-center justify-center shrink-0">{i + 1}</span>
+                      <input
+                        type="url"
+                        placeholder="https://www.youtube.com/watch?v=..."
+                        value={url}
+                        onChange={e => updateYtUrl(i, e.target.value)}
+                        className="flex-1 bg-black/40 border border-white/10 rounded-xl p-2.5 text-white placeholder:text-slate-600 focus:outline-none focus:border-red-500/50 text-sm"
+                        dir="ltr"
+                      />
+                      {ytUrls.length > 1 && (
+                        <button
+                          onClick={() => removeYtUrl(i)}
+                          className="text-red-500/50 hover:text-red-500 p-2 rounded-lg hover:bg-red-500/10 transition-all shrink-0"
+                          title="حذف هذا الرابط"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+
+                    {ytId ? (
+                      <div className="relative rounded-xl overflow-hidden bg-black shadow-xl border border-white/5" style={{ aspectRatio: "16/9" }}>
+                        <img
+                          src={`https://img.youtube.com/vi/${ytId}/hqdefault.jpg`}
+                          alt="thumbnail"
+                          className="w-full h-full object-cover"
+                        />
+                        <div className="absolute inset-0 flex items-center justify-center bg-black/40">
+                          <div className="w-12 h-12 rounded-full bg-red-600/90 flex items-center justify-center shadow-xl">
+                            <Play className="w-5 h-5 text-white fill-white ml-0.5" />
+                          </div>
+                        </div>
+                        <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/80 p-3">
+                          <span className="text-white text-xs font-mono bg-black/60 px-2 py-0.5 rounded">{ytId}</span>
+                        </div>
+                      </div>
+                    ) : url.trim() ? (
+                      <div className="bg-red-500/10 border border-red-500/20 rounded-xl p-3 text-red-400 text-xs flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 shrink-0" />
+                        الرابط غير صالح — تأكد من رابط يوتيوب الصحيح
+                      </div>
+                    ) : (
+                      <div className="bg-white/[0.02] rounded-xl p-4 text-center text-slate-600 text-xs border border-white/5">
+                        الصق رابط يوتيوب لمعاينة الفيديو
+                      </div>
+                    )}
                   </div>
-                </div>
-                <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black p-4">
-                  <span className="text-white text-xs font-mono bg-black/50 px-2 py-1 rounded">{ytId}</span>
-                </div>
-              </div>
-            )}
+                );
+              })}
+            </div>
+
+            <button
+              onClick={addYtUrl}
+              className="w-full border-2 border-dashed border-white/10 hover:border-red-500/40 text-slate-500 hover:text-red-400 py-3 rounded-2xl text-sm font-bold flex items-center justify-center gap-2 transition-all"
+            >
+              <Plus className="w-4 h-4" /> إضافة رابط فيديو آخر
+            </button>
 
             <div>
-              <label className="text-slate-400 text-sm font-bold mb-2 block">عنوان الفيديو (اختياري)</label>
+              <label className="text-slate-400 text-sm font-bold mb-2 block">وصف / عنوان الدرس (اختياري)</label>
               <input
                 value={detail?.videoTitle || ""}
                 onChange={e => setDetail(d => d ? { ...d, videoTitle: e.target.value } : d)}
                 className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-white placeholder:text-slate-600 focus:outline-none focus:border-primary/50 text-sm"
-                placeholder="عنوان الفيديو..."
+                placeholder="عنوان إضافي للفيديو..."
               />
             </div>
           </div>
@@ -596,6 +632,8 @@ export default function Content() {
   const [newUnitName, setNewUnitName] = useState("");
   const [addingLesson, setAddingLesson] = useState<number | null>(null);
   const [newLessonTitle, setNewLessonTitle] = useState("");
+  // Edit course state
+  const [editingCourse, setEditingCourse] = useState<{ id: number; name: string; price: string; description: string; gradeId: string } | null>(null);
 
   const toggleGrade = async (gradeId: string) => {
     const next = new Set(expandedGrades);
@@ -674,6 +712,23 @@ export default function Content() {
     await apiFetch(`/admin/courses/${courseId}`, { method: "DELETE" });
     setCourses(prev => ({ ...prev, [gradeId]: (prev[gradeId] || []).filter(c => c.id !== courseId) }));
     if (expandedCourse === courseId) setExpandedCourse(null);
+  };
+
+  const saveCourse = async () => {
+    if (!editingCourse) return;
+    try {
+      await apiFetch(`/admin/courses/${editingCourse.id}`, {
+        method: "PUT",
+        body: JSON.stringify({ name: editingCourse.name, price: +editingCourse.price, description: editingCourse.description, grade: editingCourse.gradeId }),
+      });
+      setCourses(prev => ({
+        ...prev,
+        [editingCourse.gradeId]: (prev[editingCourse.gradeId] || []).map(c =>
+          c.id === editingCourse.id ? { ...c, name: editingCourse.name, price: +editingCourse.price } : c
+        ),
+      }));
+      setEditingCourse(null);
+    } catch { alert("حدث خطأ"); }
   };
 
   const createUnit = async (courseId: number) => {
@@ -773,39 +828,79 @@ export default function Content() {
                       return (
                         <div key={course.id}>
                           {/* Course Row */}
-                          <div className={`flex items-center gap-1 pr-2 group hover:bg-white/[0.03] ${course.isLocked ? "opacity-60" : ""}`}>
-                            <button onClick={() => toggleCourse(course.id)} className="flex-1 flex items-center gap-2 px-3 py-2.5 text-right">
-                              {course.isLocked
-                                ? <Lock className="w-4 h-4 text-red-400/80 shrink-0" />
-                                : isCourseOpen
-                                  ? <FolderOpen className="w-4 h-4 text-amber-400 shrink-0" />
-                                  : <Folder className="w-4 h-4 text-amber-400/60 shrink-0" />
-                              }
-                              <div className="flex-1 min-w-0">
-                                <div className="text-sm font-bold text-slate-300 truncate">{course.name}</div>
-                                {course.isLocked && <div className="text-[10px] text-red-400/70">مخفية عن الطلاب</div>}
+                          {editingCourse?.id === course.id ? (
+                            <div className="mx-2 my-1.5 bg-black/50 border border-amber-400/20 rounded-xl p-3 space-y-2">
+                              <input
+                                value={editingCourse.name}
+                                onChange={e => setEditingCourse(c => c ? { ...c, name: e.target.value } : c)}
+                                placeholder="اسم المادة"
+                                className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white text-xs focus:outline-none focus:border-amber-400/50"
+                              />
+                              <div className="flex gap-2">
+                                <input
+                                  type="number"
+                                  value={editingCourse.price}
+                                  onChange={e => setEditingCourse(c => c ? { ...c, price: e.target.value } : c)}
+                                  placeholder="السعر"
+                                  className="flex-1 bg-black/40 border border-white/10 rounded-lg p-2 text-white text-xs focus:outline-none focus:border-amber-400/50"
+                                />
+                                <button onClick={saveCourse} className="bg-amber-500/20 text-amber-400 hover:bg-amber-500/30 px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-1">
+                                  <Check className="w-3 h-3" /> حفظ
+                                </button>
+                                <button onClick={() => setEditingCourse(null)} className="text-slate-500 px-2"><X className="w-3 h-3" /></button>
                               </div>
-                              {loadingCourse === course.id ? <Loader2 className="w-3.5 h-3.5 text-slate-500 animate-spin" /> : isCourseOpen ? <ChevronDown className="w-3.5 h-3.5 text-slate-500" /> : <ChevronLeft className="w-3.5 h-3.5 text-slate-500" />}
-                            </button>
-                            <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 transition-all">
-                              <button
-                                onClick={e => { e.stopPropagation(); toggleCourseLock(course.id, grade.id); }}
-                                disabled={togglingLock === course.id}
-                                title={course.isLocked ? "فتح المادة للطلاب" : "إخفاء المادة عن الطلاب"}
-                                className={`p-1 transition-all ${course.isLocked ? "text-green-400/70 hover:text-green-400" : "text-amber-400/70 hover:text-amber-400"}`}
-                              >
-                                {togglingLock === course.id
-                                  ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                  : course.isLocked
-                                    ? <LockOpen className="w-3.5 h-3.5" />
-                                    : <Lock className="w-3.5 h-3.5" />
-                                }
-                              </button>
-                              <button onClick={() => deleteCourse(course.id, grade.id)} className="text-red-500/50 hover:text-red-500 p-1 transition-all">
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                              <input
+                                value={editingCourse.description}
+                                onChange={e => setEditingCourse(c => c ? { ...c, description: e.target.value } : c)}
+                                placeholder="الوصف (اختياري)"
+                                className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white text-xs focus:outline-none focus:border-amber-400/50"
+                              />
                             </div>
-                          </div>
+                          ) : (
+                            <div className={`flex items-center gap-1 pr-2 group hover:bg-white/[0.03] ${course.isLocked ? "opacity-60" : ""}`}>
+                              <button onClick={() => toggleCourse(course.id)} className="flex-1 flex items-center gap-2 px-3 py-2.5 text-right">
+                                {course.isLocked
+                                  ? <Lock className="w-4 h-4 text-red-400/80 shrink-0" />
+                                  : isCourseOpen
+                                    ? <FolderOpen className="w-4 h-4 text-amber-400 shrink-0" />
+                                    : <Folder className="w-4 h-4 text-amber-400/60 shrink-0" />
+                                }
+                                <div className="flex-1 min-w-0">
+                                  <div className="text-sm font-bold text-slate-300 truncate">{course.name}</div>
+                                  {course.isLocked
+                                    ? <div className="text-[10px] text-red-400/70 font-bold">🔒 مخفية عن الطلاب</div>
+                                    : <div className="text-[10px] text-green-400/50">👁 ظاهرة للطلاب</div>
+                                  }
+                                </div>
+                                {loadingCourse === course.id ? <Loader2 className="w-3.5 h-3.5 text-slate-500 animate-spin" /> : isCourseOpen ? <ChevronDown className="w-3.5 h-3.5 text-slate-500" /> : <ChevronLeft className="w-3.5 h-3.5 text-slate-500" />}
+                              </button>
+                              <div className="opacity-0 group-hover:opacity-100 flex items-center gap-0.5 transition-all pr-1">
+                                <button
+                                  onClick={e => { e.stopPropagation(); setEditingCourse({ id: course.id, name: course.name, price: String(course.price), description: "", gradeId: grade.id }); }}
+                                  title="تعديل المادة"
+                                  className="text-slate-400/70 hover:text-white p-1 transition-all"
+                                >
+                                  <Edit2 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  onClick={e => { e.stopPropagation(); toggleCourseLock(course.id, grade.id); }}
+                                  disabled={togglingLock === course.id}
+                                  title={course.isLocked ? "إظهار المادة للطلاب" : "إخفاء المادة عن الطلاب"}
+                                  className={`p-1 transition-all ${course.isLocked ? "text-green-400/70 hover:text-green-400" : "text-amber-400/70 hover:text-amber-400"}`}
+                                >
+                                  {togglingLock === course.id
+                                    ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    : course.isLocked
+                                      ? <LockOpen className="w-3.5 h-3.5" />
+                                      : <Lock className="w-3.5 h-3.5" />
+                                  }
+                                </button>
+                                <button onClick={() => deleteCourse(course.id, grade.id)} className="text-red-500/50 hover:text-red-500 p-1 transition-all">
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          )}
 
                           {isCourseOpen && tree && (
                             <div className="border-r-2 border-amber-400/20 mr-6">
