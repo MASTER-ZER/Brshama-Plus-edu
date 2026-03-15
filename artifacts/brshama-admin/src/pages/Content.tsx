@@ -32,11 +32,13 @@ type Question = {
   incorrectExplanation?: string;
   difficulty?: "easy" | "medium" | "hard";
 };
+type QuizItem = { id?: number; title: string; timeLimitMinutes: number; questions: Question[] };
 type LessonDetail = {
   id: number; title: string; description?: string;
   videoUrl?: string; videoThumbnail?: string; videoTitle?: string;
   slides: SlideItem[];
-  quiz?: { id?: number; title: string; timeLimitMinutes: number; questions: Question[] } | null;
+  quizzes?: QuizItem[];
+  quiz?: QuizItem | null;
 };
 type LessonBrief = { id: number; title: string; hasQuiz: boolean; videoUrl?: string };
 type Unit = { id: number; name: string; orderIndex: number; lessons: LessonBrief[] };
@@ -65,34 +67,44 @@ async function fetchYTInfo(url: string) {
 
 // ─── Lesson Editor ─────────────────────────────────────────────────────────
 
+const EMPTY_QUIZ_FORM: QuizItem = { title: "", timeLimitMinutes: 30, questions: [] };
+
 function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => void }) {
   const [tab, setTab] = useState<"video" | "materials" | "exam">("video");
   const [detail, setDetail] = useState<LessonDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  // Multiple YouTube URLs
   const [ytUrls, setYtUrls] = useState<string[]>([""]);
   const [slides, setSlides] = useState<SlideItem[]>([]);
   const [uploading, setUploading] = useState(false);
-  const [quiz, setQuiz] = useState<{ title: string; timeLimitMinutes: number; questions: Question[] }>({ title: "", timeLimitMinutes: 30, questions: [] });
   const [title, setTitle] = useState("");
+  // Multiple quizzes
+  const [savedQuizzes, setSavedQuizzes] = useState<QuizItem[]>([]);
+  const [editingQuizIdx, setEditingQuizIdx] = useState<number | null>(null); // null=list, -1=new, 0+=editing
+  const [quizForm, setQuizForm] = useState<QuizItem>(EMPTY_QUIZ_FORM);
+  const [savingQuiz, setSavingQuiz] = useState(false);
+  // AI JSON parser
   const [jsonInput, setJsonInput] = useState("");
   const [parsingError, setParsingError] = useState("");
   const [parsedQuestions, setParsedQuestions] = useState<Question[] | null>(null);
+  const [repairWarning, setRepairWarning] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dragOver = useRef<number | null>(null);
 
+  const reloadLesson = async () => {
+    const d = await apiFetch(`/admin/lessons/${lessonId}/full`);
+    setDetail(d);
+    setTitle(d.title);
+    const urls: string[] = d.videoUrls && d.videoUrls.length > 0 ? d.videoUrls : (d.videoUrl ? [d.videoUrl] : [""]);
+    setYtUrls(urls.length > 0 ? urls : [""]);
+    setSlides(d.slides || []);
+    setSavedQuizzes(d.quizzes || (d.quiz ? [d.quiz] : []));
+    return d;
+  };
+
   useEffect(() => {
-    apiFetch(`/admin/lessons/${lessonId}/full`).then(d => {
-      setDetail(d);
-      setTitle(d.title);
-      // Load videoUrls array (API returns [] if none)
-      const urls: string[] = d.videoUrls && d.videoUrls.length > 0 ? d.videoUrls : (d.videoUrl ? [d.videoUrl] : [""]);
-      setYtUrls(urls.length > 0 ? urls : [""]);
-      setSlides(d.slides || []);
-      if (d.quiz) setQuiz({ title: d.quiz.title, timeLimitMinutes: d.quiz.timeLimitMinutes, questions: d.quiz.questions || [] });
-      setLoading(false);
-    });
+    setLoading(true);
+    reloadLesson().finally(() => setLoading(false));
   }, [lessonId]);
 
   const addYtUrl = () => setYtUrls(u => [...u, ""]);
@@ -121,14 +133,45 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
 
   const removeSlide = (idx: number) => setSlides(prev => prev.filter((_, i) => i !== idx).map((s, i) => ({ ...s, orderIndex: i })));
 
-  const addQuestion = () => setQuiz(q => ({ ...q, questions: [...q.questions, { text: "", options: ["", "", "", ""], correctIndex: 0, difficulty: "medium" as const, hint: "", correctExplanation: "", incorrectExplanation: "" }] }));
-  const removeQuestion = (i: number) => setQuiz(q => ({ ...q, questions: q.questions.filter((_, idx) => idx !== i) }));
+  const addQuestion = () => setQuizForm(q => ({ ...q, questions: [...q.questions, { text: "", options: ["", "", "", ""], correctIndex: 0, difficulty: "medium" as const, hint: "", correctExplanation: "", incorrectExplanation: "" }] }));
+  const removeQuestion = (i: number) => setQuizForm(q => ({ ...q, questions: q.questions.filter((_, idx) => idx !== i) }));
   const updateQuestion = (i: number, field: keyof Question, value: unknown) =>
-    setQuiz(q => ({ ...q, questions: q.questions.map((qu, idx) => idx === i ? { ...qu, [field]: value } : qu) }));
+    setQuizForm(q => ({ ...q, questions: q.questions.map((qu, idx) => idx === i ? { ...qu, [field]: value } : qu) }));
   const updateOption = (qi: number, oi: number, value: string) =>
-    setQuiz(q => ({ ...q, questions: q.questions.map((qu, idx) => idx === qi ? { ...qu, options: qu.options.map((o, oidx) => oidx === oi ? value : o) } : qu) }));
+    setQuizForm(q => ({ ...q, questions: q.questions.map((qu, idx) => idx === qi ? { ...qu, options: qu.options.map((o, oidx) => oidx === oi ? value : o) } : qu) }));
 
-  const [repairWarning, setRepairWarning] = useState("");
+  const saveQuiz = async () => {
+    const validQuestions = quizForm.questions.filter(q => q.text.trim());
+    if (!quizForm.title.trim()) return alert("اكتب عنوان الامتحان");
+    if (validQuestions.length === 0) return alert("أضف سؤالاً واحداً على الأقل");
+    setSavingQuiz(true);
+    try {
+      if (quizForm.id) {
+        await apiFetch(`/admin/quizzes/${quizForm.id}`, {
+          method: "PUT",
+          body: JSON.stringify({ title: quizForm.title, timeLimitMinutes: quizForm.timeLimitMinutes, questions: validQuestions }),
+        });
+      } else {
+        await apiFetch(`/admin/lessons/${lessonId}/quiz`, {
+          method: "POST",
+          body: JSON.stringify({ title: quizForm.title, timeLimitMinutes: quizForm.timeLimitMinutes, questions: validQuestions }),
+        });
+      }
+      await reloadLesson();
+      setEditingQuizIdx(null);
+      setQuizForm(EMPTY_QUIZ_FORM);
+      setJsonInput("");
+      setParsedQuestions(null);
+    } catch { alert("حدث خطأ أثناء الحفظ"); }
+    setSavingQuiz(false);
+  };
+
+  const deleteQuiz = async (quizId: number) => {
+    if (!confirm("حذف هذا الامتحان وكل أسئلته؟")) return;
+    await apiFetch(`/admin/quizzes/${quizId}`, { method: "DELETE" });
+    setSavedQuizzes(prev => prev.filter(q => q.id !== quizId));
+    if (editingQuizIdx !== null) setEditingQuizIdx(null);
+  };
 
   const tryRepairJSON = (raw: string): string | null => {
     const trimmed = raw.trim();
@@ -215,10 +258,7 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
 
   const applyParsedQuestions = () => {
     if (!parsedQuestions) return;
-    setQuiz(q => ({
-      ...q,
-      questions: [...q.questions, ...parsedQuestions],
-    }));
+    setQuizForm(q => ({ ...q, questions: [...q.questions, ...parsedQuestions] }));
     setJsonInput("");
     setParsedQuestions(null);
   };
@@ -227,7 +267,6 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
     setSaving(true);
     const validUrls = ytUrls.filter(u => u.trim());
     try {
-      // Save lesson
       await apiFetch(`/admin/lessons/${lessonId}`, {
         method: "PUT",
         body: JSON.stringify({
@@ -239,22 +278,12 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
           slides: slides.map((s, i) => ({ url: s.url, type: s.type || "image", orderIndex: i })),
         }),
       });
-      // Save quiz if has questions
-      if (quiz.questions.length > 0) {
-        await apiFetch(`/admin/lessons/${lessonId}/quiz`, {
-          method: "POST",
-          body: JSON.stringify({
-            title: quiz.title || title,
-            timeLimitMinutes: quiz.timeLimitMinutes,
-            questions: quiz.questions.filter(q => q.text),
-          }),
-        });
-      }
       onSaved();
     } finally {
       setSaving(false);
     }
   };
+
 
   if (loading) return (
     <div className="flex-1 flex items-center justify-center bg-black/30">
@@ -421,38 +450,62 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
             {slides.length > 0 && (
               <div>
                 <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-white font-bold">{slides.length} صورة / سلايد</h3>
-                  <span className="text-slate-500 text-xs">اسحب لإعادة الترتيب</span>
+                  <h3 className="text-white font-bold">{slides.length} سلايد / صورة</h3>
+                  <div className="flex items-center gap-3">
+                    <span className="text-slate-500 text-xs">اسحب لإعادة الترتيب</span>
+                    <button
+                      onClick={() => { if (confirm("مسح كل السلايدز؟")) setSlides([]); }}
+                      className="text-red-400 hover:text-red-300 text-xs border border-red-500/20 hover:border-red-500/40 px-2 py-1 rounded-lg transition-all"
+                    >
+                      مسح الكل
+                    </button>
+                  </div>
                 </div>
                 <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-                  {slides.map((s, i) => (
-                    <div
-                      key={i}
-                      draggable
-                      onDragStart={() => { dragOver.current = i; }}
-                      onDragOver={e => { e.preventDefault(); }}
-                      onDrop={() => {
-                        if (dragOver.current === null || dragOver.current === i) return;
-                        const newSlides = [...slides];
-                        const [moved] = newSlides.splice(dragOver.current, 1);
-                        newSlides.splice(i, 0, moved);
-                        setSlides(newSlides.map((sl, idx) => ({ ...sl, orderIndex: idx })));
-                        dragOver.current = null;
-                      }}
-                      className="relative group aspect-square bg-black/40 rounded-xl overflow-hidden border border-white/5 hover:border-white/20 cursor-grab active:cursor-grabbing"
-                    >
-                      <img src={s.url} alt={`slide ${i + 1}`} className="w-full h-full object-cover" />
-                      <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
-                        <span className="text-white text-xs font-bold bg-black/50 px-2 py-1 rounded">{i + 1}</span>
-                        <button onClick={() => removeSlide(i)} className="bg-red-500/80 text-white p-1.5 rounded-lg hover:bg-red-500">
-                          <Trash2 className="w-4 h-4" />
+                  {slides.map((s, i) => {
+                    const isPdf = s.type === "pdf" || s.url?.startsWith("data:application/pdf");
+                    return (
+                      <div
+                        key={i}
+                        draggable
+                        onDragStart={() => { dragOver.current = i; }}
+                        onDragOver={e => { e.preventDefault(); }}
+                        onDrop={() => {
+                          if (dragOver.current === null || dragOver.current === i) return;
+                          const newSlides = [...slides];
+                          const [moved] = newSlides.splice(dragOver.current, 1);
+                          newSlides.splice(i, 0, moved);
+                          setSlides(newSlides.map((sl, idx) => ({ ...sl, orderIndex: idx })));
+                          dragOver.current = null;
+                        }}
+                        className="relative aspect-square bg-black/40 rounded-xl overflow-hidden border border-white/10 hover:border-red-500/40 cursor-grab active:cursor-grabbing transition-all"
+                      >
+                        {isPdf ? (
+                          <div className="w-full h-full flex flex-col items-center justify-center bg-red-500/10">
+                            <span className="text-3xl mb-1">📄</span>
+                            <span className="text-red-400 text-xs font-bold">PDF</span>
+                          </div>
+                        ) : (
+                          <img src={s.url} alt={`slide ${i + 1}`} className="w-full h-full object-cover" />
+                        )}
+                        {/* Always-visible delete button */}
+                        <button
+                          onClick={e => { e.stopPropagation(); removeSlide(i); }}
+                          className="absolute top-1 left-1 bg-red-500 text-white p-1 rounded-lg shadow-lg hover:bg-red-600 transition-all z-10"
+                          title="حذف السلايد"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
+                        {/* Slide number */}
+                        <div className="absolute bottom-1 right-1 bg-black/70 text-white text-[10px] font-bold px-1.5 py-0.5 rounded">
+                          {i + 1}
+                        </div>
+                        <div className="absolute top-1 right-1 text-white/40">
+                          <GripVertical className="w-4 h-4" />
+                        </div>
                       </div>
-                      <div className="absolute top-1 right-1 text-white opacity-50 group-hover:opacity-100">
-                        <GripVertical className="w-4 h-4" />
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -469,191 +522,231 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
 
         {/* EXAM TAB */}
         {tab === "exam" && (
-          <div className="space-y-6 max-w-3xl">
+          <div className="space-y-4 max-w-3xl">
 
-            {/* AI JSON Parser Section */}
-            <div className="border-2 border-purple-500/30 rounded-2xl p-6 bg-purple-500/5">
-              <div className="flex items-center gap-2 mb-4">
-                <Zap className="w-5 h-5 text-purple-400" />
-                <h3 className="text-white font-bold">محرك الامتحانات الذكي (AI Parser)</h3>
-              </div>
-
-              <p className="text-slate-400 text-sm mb-4">
-                الصق JSON من ChatGPT/Gemini بالصيغة: <code className="text-purple-300 bg-black/40 px-2 py-1 rounded text-xs">[{"{question, options[], answer, hint?, correct_explanation?, incorrect_explanation?, difficulty?}"}]</code>
-              </p>
-
-              <textarea
-                value={jsonInput}
-                onChange={e => setJsonInput(e.target.value)}
-                placeholder={`[{"question": "ما عاصمة مصر؟", "options": ["القاهرة", "الجيزة", "الإسكندرية"], "answer": "القاهرة"}]`}
-                className="w-full bg-black/40 border border-white/10 rounded-xl p-4 text-white placeholder:text-slate-600 focus:outline-none focus:border-purple-400/50 text-sm font-mono resize-none h-24 mb-4"
-                dir="ltr"
-              />
-
-              {parsingError && (
-                <div className="bg-red-500/10 border border-red-500/20 rounded-lg p-3 text-red-400 text-sm mb-4 flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
-                  {parsingError}
-                </div>
-              )}
-
-              {repairWarning && (
-                <div className="bg-amber-500/10 border border-amber-500/20 rounded-lg p-3 text-amber-300 text-sm mb-4 flex items-start gap-2">
-                  <Zap className="w-4 h-4 mt-0.5 shrink-0 text-amber-400" />
-                  ⚡ {repairWarning}
-                </div>
-              )}
-
-              <div className="flex gap-3">
-                <button
-                  onClick={parseAIJSON}
-                  className="flex-1 bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 font-bold py-2.5 rounded-xl transition-all flex items-center justify-center gap-2"
-                >
-                  <Zap className="w-4 h-4" /> تحليل JSON
-                </button>
-                {parsedQuestions && (
-                  <button
-                    onClick={applyParsedQuestions}
-                    className="flex-1 bg-green-600/20 hover:bg-green-600/30 text-green-300 font-bold py-2.5 rounded-xl transition-all flex items-center justify-center gap-2"
-                  >
-                    <Check className="w-4 h-4" /> إضافة {parsedQuestions.length} سؤال
-                  </button>
-                )}
-              </div>
-
-              {parsedQuestions && (
-                <div className="mt-4 p-4 bg-black/40 border border-green-500/20 rounded-xl">
-                  <p className="text-green-400 text-sm font-bold mb-3">✓ معاينة الأسئلة المحللة:</p>
-                  <div className="space-y-3 max-h-80 overflow-y-auto">
-                    {parsedQuestions.map((q, i) => (
-                      <div key={i} className="bg-black/60 rounded-lg p-3 border border-green-500/10">
-                        <p className="text-white text-sm font-bold mb-2">{i + 1}. {q.text}</p>
-                        <div className="space-y-1">
-                          {q.options.map((opt, oi) => (
-                            <div key={oi} className={cn("text-xs px-2 py-1 rounded", q.correctIndex === oi ? "bg-green-500/20 text-green-300 font-bold" : "text-slate-400")}>
-                              {String.fromCharCode(0x0627 + oi)}) {opt}
+            {/* ── Quiz List View ── */}
+            {editingQuizIdx === null && (
+              <>
+                {savedQuizzes.length > 0 ? (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-white font-bold text-lg flex items-center gap-2">
+                        <ClipboardList className="w-5 h-5 text-primary" />
+                        الامتحانات ({savedQuizzes.length})
+                      </h3>
+                    </div>
+                    {savedQuizzes.map((q, i) => (
+                      <div key={q.id || i} className="bg-black/40 border border-white/10 rounded-2xl p-4 hover:border-white/20 transition-all">
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <div className="flex items-center gap-2 mb-1">
+                              <span className="text-xs font-bold bg-primary/15 text-primary px-2 py-0.5 rounded-full">#{i + 1}</span>
+                              <p className="text-white font-bold">{q.title || `امتحان ${i + 1}`}</p>
                             </div>
-                          ))}
+                            <p className="text-slate-400 text-sm flex items-center gap-3">
+                              <span className="flex items-center gap-1"><ClipboardList className="w-3.5 h-3.5" /> {q.questions.length} سؤال</span>
+                              <span className="flex items-center gap-1"><Clock className="w-3.5 h-3.5" /> {q.timeLimitMinutes} دقيقة</span>
+                            </p>
+                          </div>
+                          <div className="flex gap-2">
+                            <button
+                              onClick={() => { setQuizForm({ ...q }); setEditingQuizIdx(i); setJsonInput(""); setParsedQuestions(null); setParsingError(""); setRepairWarning(""); }}
+                              className="bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition-all"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" /> تعديل
+                            </button>
+                            {q.id && (
+                              <button
+                                onClick={() => deleteQuiz(q.id!)}
+                                className="bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 transition-all"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" /> حذف
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
                     ))}
                   </div>
+                ) : (
+                  <div className="text-center py-10 border-2 border-dashed border-white/10 rounded-2xl">
+                    <div className="text-5xl mb-3">📝</div>
+                    <p className="text-slate-400 font-bold">لا يوجد امتحانات بعد</p>
+                    <p className="text-slate-600 text-sm mt-1">اضغط زر الإضافة لإنشاء أول امتحان</p>
+                  </div>
+                )}
+
+                <button
+                  onClick={() => { setQuizForm(EMPTY_QUIZ_FORM); setEditingQuizIdx(-1); setJsonInput(""); setParsedQuestions(null); setParsingError(""); setRepairWarning(""); }}
+                  className="w-full border-2 border-dashed border-primary/30 hover:border-primary/60 bg-primary/5 hover:bg-primary/10 text-primary py-4 rounded-2xl font-bold flex items-center justify-center gap-2 transition-all"
+                >
+                  <Plus className="w-5 h-5" /> إضافة امتحان جديد
+                </button>
+              </>
+            )}
+
+            {/* ── Quiz Form (Add / Edit) ── */}
+            {editingQuizIdx !== null && (
+              <div className="space-y-6">
+                {/* Form header */}
+                <div className="flex items-center justify-between border-b border-white/10 pb-4">
+                  <h3 className="text-white font-bold text-lg flex items-center gap-2">
+                    {editingQuizIdx === -1 ? <><Plus className="w-5 h-5 text-primary" /> امتحان جديد</> : <><Edit2 className="w-5 h-5 text-amber-400" /> تعديل الامتحان</>}
+                  </h3>
+                  <button onClick={() => { setEditingQuizIdx(null); setQuizForm(EMPTY_QUIZ_FORM); }} className="text-slate-400 hover:text-white flex items-center gap-1 text-sm">
+                    <X className="w-4 h-4" /> إلغاء
+                  </button>
                 </div>
-              )}
-            </div>
 
-            {/* Manual Entry Section */}
-            <div className="border-t border-white/10 pt-6">
-              <h3 className="text-white font-bold mb-4 flex items-center gap-2">
-                <Plus className="w-5 h-5 text-primary" />
-                إضافة أسئلة يدوية
-              </h3>
-
-              <div className="grid grid-cols-2 gap-4 mb-6">
-              <div>
-                <label className="text-slate-400 text-sm font-bold mb-2 block">عنوان الامتحان</label>
-                <input
-                  value={quiz.title}
-                  onChange={e => setQuiz(q => ({ ...q, title: e.target.value }))}
-                  className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-white placeholder:text-slate-600 focus:outline-none focus:border-primary/50 text-sm"
-                  placeholder="اسم الاختبار..."
-                />
-              </div>
-              <div>
-                <label className="text-slate-400 text-sm font-bold mb-2 block flex items-center gap-2">
-                  <Clock className="w-4 h-4" /> الوقت المحدد (بالدقائق)
-                </label>
-                <input
-                  type="number"
-                  value={quiz.timeLimitMinutes}
-                  onChange={e => setQuiz(q => ({ ...q, timeLimitMinutes: +e.target.value }))}
-                  className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-white focus:outline-none focus:border-primary/50 text-sm"
-                  min={1}
-                />
-              </div>
-            </div>
-
-            {/* Questions */}
-            <div className="space-y-4">
-              {quiz.questions.map((q, qi) => (
-                <div key={qi} className="bg-black/40 border border-white/5 rounded-2xl p-5">
-                  <div className="flex items-start justify-between mb-4">
-                    <div className="flex items-center gap-2">
-                      <span className="text-primary font-bold text-sm bg-primary/15 px-3 py-1 rounded-full">سؤال {qi + 1}</span>
-                      <select
-                        value={q.difficulty || "medium"}
-                        onChange={e => updateQuestion(qi, "difficulty", e.target.value)}
-                        className="bg-black/40 border border-white/10 rounded-lg px-2 py-1 text-xs text-white focus:outline-none"
-                      >
-                        <option value="easy">سهل 🟢</option>
-                        <option value="medium">متوسط 🟡</option>
-                        <option value="hard">صعب 🔴</option>
-                      </select>
-                    </div>
-                    <button onClick={() => removeQuestion(qi)} className="text-red-400 hover:text-red-300 p-1">
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                {/* Title & Time */}
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-slate-400 text-sm font-bold mb-2 block">عنوان الامتحان *</label>
+                    <input
+                      value={quizForm.title}
+                      onChange={e => setQuizForm(q => ({ ...q, title: e.target.value }))}
+                      className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-white placeholder:text-slate-600 focus:outline-none focus:border-primary/50 text-sm"
+                      placeholder="مثال: امتحان الفصل الأول..."
+                    />
                   </div>
-                  <textarea
-                    value={q.text}
-                    onChange={e => updateQuestion(qi, "text", e.target.value)}
-                    className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-white placeholder:text-slate-600 focus:outline-none focus:border-primary/50 text-sm mb-4 resize-none h-20"
-                    placeholder="نص السؤال..."
-                  />
-                  <div className="space-y-2 mb-4">
-                    {q.options.map((opt, oi) => (
-                      <div key={oi} className="flex items-center gap-3">
-                        <button
-                          onClick={() => updateQuestion(qi, "correctIndex", oi)}
-                          className={`w-6 h-6 rounded-full border-2 flex items-center justify-center shrink-0 transition-all ${q.correctIndex === oi ? "border-green-400 bg-green-400/20" : "border-white/20 hover:border-white/50"}`}
-                        >
-                          {q.correctIndex === oi && <Check className="w-3 h-3 text-green-400" />}
-                        </button>
-                        <input
-                          value={opt}
-                          onChange={e => updateOption(qi, oi, e.target.value)}
-                          className="flex-1 bg-black/30 border border-white/5 rounded-lg p-2.5 text-white placeholder:text-slate-600 focus:outline-none focus:border-primary/30 text-sm"
-                          placeholder={`الخيار ${oi + 1}`}
-                        />
-                      </div>
-                    ))}
+                  <div>
+                    <label className="text-slate-400 text-sm font-bold mb-2 block flex items-center gap-2">
+                      <Clock className="w-4 h-4" /> الوقت (بالدقائق)
+                    </label>
+                    <input
+                      type="number"
+                      value={quizForm.timeLimitMinutes}
+                      onChange={e => setQuizForm(q => ({ ...q, timeLimitMinutes: +e.target.value }))}
+                      className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-white focus:outline-none focus:border-primary/50 text-sm"
+                      min={1}
+                    />
                   </div>
-                  <p className="text-slate-500 text-xs mb-4 flex items-center gap-1">
-                    <CheckSquare className="w-3 h-3" />
-                    اضغط على الدائرة لتحديد الإجابة الصحيحة
+                </div>
+
+                {/* AI JSON Parser */}
+                <div className="border-2 border-purple-500/30 rounded-2xl p-5 bg-purple-500/5">
+                  <div className="flex items-center gap-2 mb-3">
+                    <Zap className="w-4 h-4 text-purple-400" />
+                    <h4 className="text-white font-bold text-sm">محرك AI — لصق JSON من ChatGPT</h4>
+                  </div>
+                  <p className="text-slate-500 text-xs mb-3">
+                    <code className="text-purple-300 bg-black/40 px-1.5 py-0.5 rounded">[{"{"}"question","options[]","answer","hint?","correct_explanation?","difficulty?"{"}"}]</code>
                   </p>
-                  {/* Hint & Explanations */}
-                  <div className="space-y-2 border-t border-white/5 pt-4">
-                    <input
-                      value={q.hint || ""}
-                      onChange={e => updateQuestion(qi, "hint", e.target.value)}
-                      className="w-full bg-amber-500/5 border border-amber-500/20 rounded-lg p-2.5 text-amber-300 placeholder:text-amber-500/40 focus:outline-none focus:border-amber-500/50 text-xs"
-                      placeholder="💡 التلميح (hint) — اختياري"
-                    />
-                    <input
-                      value={q.correctExplanation || ""}
-                      onChange={e => updateQuestion(qi, "correctExplanation", e.target.value)}
-                      className="w-full bg-green-500/5 border border-green-500/20 rounded-lg p-2.5 text-green-300 placeholder:text-green-500/40 focus:outline-none focus:border-green-500/50 text-xs"
-                      placeholder="✅ شرح الإجابة الصحيحة — اختياري"
-                    />
-                    <input
-                      value={q.incorrectExplanation || ""}
-                      onChange={e => updateQuestion(qi, "incorrectExplanation", e.target.value)}
-                      className="w-full bg-red-500/5 border border-red-500/20 rounded-lg p-2.5 text-red-300 placeholder:text-red-500/40 focus:outline-none focus:border-red-500/50 text-xs"
-                      placeholder="❌ شرح الإجابة الخاطئة (تصحيح المفهوم) — اختياري"
-                    />
+                  <textarea
+                    value={jsonInput}
+                    onChange={e => setJsonInput(e.target.value)}
+                    placeholder={`[{"question": "ما عاصمة مصر؟", "options": ["القاهرة", "الجيزة", "الإسكندرية"], "answer": "القاهرة"}]`}
+                    className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-white placeholder:text-slate-600 focus:outline-none focus:border-purple-400/50 text-sm font-mono resize-none h-20 mb-3"
+                    dir="ltr"
+                  />
+                  {parsingError && <div className="bg-red-500/10 border border-red-500/20 rounded-lg p-2.5 text-red-400 text-xs mb-3 flex items-start gap-2"><AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" />{parsingError}</div>}
+                  {repairWarning && <div className="bg-amber-500/10 border border-amber-500/20 rounded-lg p-2.5 text-amber-300 text-xs mb-3">⚡ {repairWarning}</div>}
+                  <div className="flex gap-3">
+                    <button onClick={parseAIJSON} className="flex-1 bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 font-bold py-2 rounded-xl text-sm flex items-center justify-center gap-1.5 transition-all">
+                      <Zap className="w-3.5 h-3.5" /> تحليل
+                    </button>
+                    {parsedQuestions && (
+                      <button onClick={applyParsedQuestions} className="flex-1 bg-green-600/20 hover:bg-green-600/30 text-green-300 font-bold py-2 rounded-xl text-sm flex items-center justify-center gap-1.5 transition-all">
+                        <Check className="w-3.5 h-3.5" /> إضافة {parsedQuestions.length} سؤال
+                      </button>
+                    )}
                   </div>
+                  {parsedQuestions && (
+                    <div className="mt-3 p-3 bg-black/40 border border-green-500/20 rounded-xl max-h-48 overflow-y-auto">
+                      {parsedQuestions.map((q, i) => (
+                        <div key={i} className="mb-2 pb-2 border-b border-white/5 last:border-0">
+                          <p className="text-white text-xs font-bold">{i + 1}. {q.text}</p>
+                          {q.options.map((opt, oi) => (
+                            <span key={oi} className={cn("inline-block text-[10px] px-1.5 py-0.5 rounded mr-1 mt-1", q.correctIndex === oi ? "bg-green-500/20 text-green-300" : "text-slate-500")}>
+                              {String.fromCharCode(0x0627 + oi)}) {opt}
+                            </span>
+                          ))}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
-              ))}
-            </div>
 
-              <button
-                onClick={addQuestion}
-                className="w-full border-2 border-dashed border-white/10 hover:border-primary/50 text-slate-400 hover:text-primary py-4 rounded-2xl font-bold flex items-center justify-center gap-2 transition-all"
-              >
-                <Plus className="w-5 h-5" /> إضافة سؤال جديد
-              </button>
-            </div>
+                {/* Questions counter */}
+                {quizForm.questions.length > 0 && (
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-white font-bold flex items-center gap-2">
+                      <ClipboardList className="w-4 h-4 text-primary" />
+                      الأسئلة ({quizForm.questions.length})
+                    </h4>
+                  </div>
+                )}
+
+                {/* Questions list */}
+                <div className="space-y-4">
+                  {quizForm.questions.map((q, qi) => (
+                    <div key={qi} className="bg-black/40 border border-white/5 rounded-2xl p-5">
+                      <div className="flex items-start justify-between mb-4">
+                        <div className="flex items-center gap-2">
+                          <span className="text-primary font-bold text-sm bg-primary/15 px-3 py-1 rounded-full">سؤال {qi + 1}</span>
+                          <select
+                            value={q.difficulty || "medium"}
+                            onChange={e => updateQuestion(qi, "difficulty", e.target.value)}
+                            className="bg-black/40 border border-white/10 rounded-lg px-2 py-1 text-xs text-white focus:outline-none"
+                          >
+                            <option value="easy">سهل 🟢</option>
+                            <option value="medium">متوسط 🟡</option>
+                            <option value="hard">صعب 🔴</option>
+                          </select>
+                        </div>
+                        <button onClick={() => removeQuestion(qi)} className="text-red-400 hover:text-red-300 p-1">
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                      <textarea
+                        value={q.text}
+                        onChange={e => updateQuestion(qi, "text", e.target.value)}
+                        className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-white placeholder:text-slate-600 focus:outline-none focus:border-primary/50 text-sm mb-4 resize-none h-20"
+                        placeholder="نص السؤال..."
+                      />
+                      <div className="space-y-2 mb-4">
+                        {q.options.map((opt, oi) => (
+                          <div key={oi} className="flex items-center gap-3">
+                            <button
+                              onClick={() => updateQuestion(qi, "correctIndex", oi)}
+                              className={`w-6 h-6 rounded-full border-2 flex items-center justify-center shrink-0 transition-all ${q.correctIndex === oi ? "border-green-400 bg-green-400/20" : "border-white/20 hover:border-white/50"}`}
+                            >
+                              {q.correctIndex === oi && <Check className="w-3 h-3 text-green-400" />}
+                            </button>
+                            <input
+                              value={opt}
+                              onChange={e => updateOption(qi, oi, e.target.value)}
+                              className="flex-1 bg-black/30 border border-white/5 rounded-lg p-2.5 text-white placeholder:text-slate-600 focus:outline-none focus:border-primary/30 text-sm"
+                              placeholder={`الخيار ${oi + 1}`}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                      <p className="text-slate-500 text-xs mb-3 flex items-center gap-1"><CheckSquare className="w-3 h-3" /> اضغط على الدائرة لتحديد الإجابة الصحيحة</p>
+                      <div className="space-y-2 border-t border-white/5 pt-3">
+                        <input value={q.hint || ""} onChange={e => updateQuestion(qi, "hint", e.target.value)} className="w-full bg-amber-500/5 border border-amber-500/20 rounded-lg p-2.5 text-amber-300 placeholder:text-amber-500/40 focus:outline-none text-xs" placeholder="💡 التلميح (hint) — اختياري" />
+                        <input value={q.correctExplanation || ""} onChange={e => updateQuestion(qi, "correctExplanation", e.target.value)} className="w-full bg-green-500/5 border border-green-500/20 rounded-lg p-2.5 text-green-300 placeholder:text-green-500/40 focus:outline-none text-xs" placeholder="✅ شرح الإجابة الصحيحة — اختياري" />
+                        <input value={q.incorrectExplanation || ""} onChange={e => updateQuestion(qi, "incorrectExplanation", e.target.value)} className="w-full bg-red-500/5 border border-red-500/20 rounded-lg p-2.5 text-red-300 placeholder:text-red-500/40 focus:outline-none text-xs" placeholder="❌ شرح الإجابة الخاطئة — اختياري" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <button onClick={addQuestion} className="w-full border-2 border-dashed border-white/10 hover:border-primary/50 text-slate-400 hover:text-primary py-4 rounded-2xl font-bold flex items-center justify-center gap-2 transition-all">
+                  <Plus className="w-5 h-5" /> إضافة سؤال جديد
+                </button>
+
+                {/* Save Quiz Button */}
+                <button
+                  onClick={saveQuiz}
+                  disabled={savingQuiz}
+                  className="w-full bg-gradient-to-l from-primary to-blue-600 text-white font-bold py-4 rounded-2xl flex items-center justify-center gap-2 shadow-lg hover:opacity-90 transition-all disabled:opacity-50"
+                >
+                  {savingQuiz ? <Loader2 className="w-5 h-5 animate-spin" /> : <Save className="w-5 h-5" />}
+                  {savingQuiz ? "جاري الحفظ..." : editingQuizIdx === -1 ? "إنشاء الامتحان" : "حفظ التعديلات"}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

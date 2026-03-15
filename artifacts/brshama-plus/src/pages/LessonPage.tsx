@@ -259,10 +259,12 @@ export default function LessonPage() {
 
   const { data: lesson, isLoading } = useGetLesson(lessonId, { ...headers, query: { enabled: !!lessonId } });
 
-  const [isFocusMode, setIsFocusMode] = useState(false);
   const [activeTab, setActiveTab] = useState<"video" | "slides" | "quiz">("video");
   const [currentSlide, setCurrentSlide] = useState(0);
   const [activeVideoIndex, setActiveVideoIndex] = useState(0);
+
+  // Multiple quizzes
+  const [activeQuizIndex, setActiveQuizIndex] = useState<number | null>(null);
 
   // Quiz state
   const [quizStarted, setQuizStarted] = useState(false);
@@ -283,10 +285,16 @@ export default function LessonPage() {
 
   const submitQuiz = useSubmitQuiz({ ...headers });
 
+  // Derive quizzes list and active quiz
+  const quizzesList: any[] = (lesson as any)?.quizzes?.length
+    ? (lesson as any).quizzes
+    : lesson?.quiz ? [lesson.quiz] : [];
+  const activeQuiz: any = activeQuizIndex !== null ? quizzesList[activeQuizIndex] ?? null : null;
+
   // Quiz timer
   useEffect(() => {
-    if (!quizStarted || !lesson?.quiz || quizResult) return;
-    setTimeLeft(lesson.quiz.timeLimitMinutes * 60);
+    if (!quizStarted || !activeQuiz || quizResult) return;
+    setTimeLeft(activeQuiz.timeLimitMinutes * 60);
     timerRef.current = setInterval(() => {
       setTimeLeft(t => {
         if (t <= 1) { clearInterval(timerRef.current!); handleQuizSubmit(true); return 0; }
@@ -298,7 +306,7 @@ export default function LessonPage() {
 
   const recordCurrentTime = () => {
     const elapsed = Math.round((Date.now() - questionStartTime) / 1000);
-    const qId = lesson!.quiz!.questions[currentQuestion].id;
+    const qId = activeQuiz!.questions[currentQuestion].id;
     setQuestionTimes(prev => ({ ...prev, [qId]: elapsed }));
     return elapsed;
   };
@@ -328,14 +336,9 @@ export default function LessonPage() {
   const handleAnswerSelect = (qId: number, idx: number) => {
     if (lockedQuestions.has(qId)) return;
     setAnswers(prev => ({ ...prev, [qId]: idx }));
-
-    const q = lesson!.quiz!.questions[currentQuestion] as QuizQuestion;
+    const q = activeQuiz!.questions[currentQuestion] as QuizQuestion;
     const isCorrect = idx === q.correctIndex;
-    const explanation = isCorrect
-      ? (q.correctExplanation || null)
-      : (q.incorrectExplanation || null);
-
-    setFeedback({ correct: isCorrect, explanation });
+    setFeedback({ correct: isCorrect, explanation: isCorrect ? (q.correctExplanation || null) : (q.incorrectExplanation || null) });
     setLockedQuestions(prev => new Set([...prev, qId]));
     setShowHint(false);
   };
@@ -348,7 +351,7 @@ export default function LessonPage() {
   };
 
   const handleFeedbackNext = () => {
-    const questions = lesson!.quiz!.questions;
+    const questions = activeQuiz!.questions;
     if (currentQuestion < questions.length - 1) {
       goToQuestion(currentQuestion + 1);
     } else {
@@ -356,41 +359,33 @@ export default function LessonPage() {
     }
   };
 
-  const handleQuizSubmit = async (auto = false) => {
-    if (!lesson?.quiz) return;
+  const handleQuizSubmit = async (_auto = false) => {
+    if (!activeQuiz) return;
     if (timerRef.current) clearInterval(timerRef.current);
-
     const elapsed = Math.round((Date.now() - questionStartTime) / 1000);
-    const lastQId = lesson.quiz.questions[currentQuestion].id;
+    const lastQId = activeQuiz.questions[currentQuestion].id;
     const finalTimes = { ...questionTimes, [lastQId]: elapsed };
-
     const submission = {
-      answers: lesson.quiz.questions.map(q => ({
+      answers: activeQuiz.questions.map((q: any) => ({
         questionId: q.id,
         selectedIndex: answers[q.id] ?? -1,
         timeTaken: finalTimes[q.id] ?? 30,
       })),
       hintsUsed,
     };
-
     try {
-      const result = await submitQuiz.mutateAsync({ quizId: lesson.quiz.id, data: submission });
-
-      const perQuestion = lesson.quiz.questions.map(q => ({
-        questionId: q.id,
-        text: q.text,
+      const result = await submitQuiz.mutateAsync({ quizId: activeQuiz.id, data: submission }) as any;
+      const perQuestion = activeQuiz.questions.map((q: any) => ({
+        questionId: q.id, text: q.text,
         correct: answers[q.id] === q.correctIndex,
         timeTaken: finalTimes[q.id] ?? 30,
         selectedIndex: answers[q.id] ?? -1,
-        correctIndex: q.correctIndex,
-        options: q.options,
+        correctIndex: q.correctIndex, options: q.options,
       }));
-
       setQuizResult({
-        score: result.score,
-        totalQuestions: result.totalQuestions,
+        score: result.score, totalQuestions: result.totalQuestions,
         correctAnswers: result.correctAnswers,
-        averageTimePerQuestion: result.averageTimePerQuestion ?? (Object.values(finalTimes).reduce((a, b) => a + b, 0) / lesson.quiz.questions.length),
+        averageTimePerQuestion: result.averageTimePerQuestion ?? (Object.values(finalTimes).reduce((a: number, b: number) => a + b, 0) / activeQuiz.questions.length),
         comprehensionRate: result.comprehensionRate ?? result.score,
         hintsUsed: result.hintsUsed ?? hintsUsed,
         hardComprehension: result.hardComprehension ?? null,
@@ -404,19 +399,26 @@ export default function LessonPage() {
   if (isLoading) return <StudentLayout><div className="text-center text-white py-20 text-xl">جاري تحميل الدرس...</div></StudentLayout>;
   if (!lesson) return <StudentLayout><div className="text-center text-white py-20">الدرس غير متاح</div></StudentLayout>;
 
-  if (quizResult && lesson.quiz) {
+  if (quizResult && activeQuiz) {
     return (
       <StudentLayout>
         <QuizResultsScreen
           result={quizResult}
-          quizTitle={lesson.quiz.title}
-          onRetry={startQuiz}
+          quizTitle={activeQuiz.title}
+          onRetry={() => { setQuizResult(null); startQuiz(); }}
         />
+        <div className="text-center mt-4 pb-8">
+          <button
+            onClick={() => { setQuizResult(null); setQuizStarted(false); setActiveQuizIndex(null); }}
+            className="text-slate-400 hover:text-white border border-white/10 hover:border-white/30 px-6 py-2.5 rounded-xl text-sm font-bold transition-all"
+          >
+            العودة لقائمة الامتحانات
+          </button>
+        </div>
       </StudentLayout>
     );
   }
 
-  // Support multiple video URLs
   const videoUrls: string[] = (lesson as any).videoUrls?.length
     ? (lesson as any).videoUrls
     : lesson.videoUrl ? [lesson.videoUrl] : [];
@@ -425,46 +427,43 @@ export default function LessonPage() {
   const ytId = ytMatch ? ytMatch[1] : null;
   const formatTime = (s: number) => `${Math.floor(s / 60).toString().padStart(2, "0")}:${(s % 60).toString().padStart(2, "0")}`;
 
-  const currentQ = lesson.quiz?.questions[currentQuestion] as QuizQuestion | undefined;
+  const currentQ = activeQuiz?.questions[currentQuestion] as QuizQuestion | undefined;
   const qId = currentQ?.id ?? 0;
   const isQuestionLocked = lockedQuestions.has(qId);
-  const isLastQuestion = currentQuestion === (lesson.quiz?.questions.length ?? 1) - 1;
+  const isLastQuestion = currentQuestion === (activeQuiz?.questions.length ?? 1) - 1;
 
   return (
-    <StudentLayout hideNav={isFocusMode}>
+    <StudentLayout>
 
-      {isFocusMode && <div className="fixed inset-0 bg-black z-40 transition-opacity duration-500" />}
+      <div className="mt-6">
 
-      <div className={cn("transition-all duration-500", isFocusMode ? "fixed inset-0 z-50 flex items-center justify-center p-4 bg-black" : "mt-6")}>
+        <div className="mb-6">
+          <h1 className="text-2xl font-extrabold text-white mb-1">{lesson.title}</h1>
+          {lesson.description && <p className="text-slate-400">{lesson.description}</p>}
+        </div>
+        <div className="flex gap-2 mb-6 bg-black/20 p-1.5 rounded-2xl w-fit border border-white/5">
+          {[
+            { id: "video", label: "الفيديو", icon: Video },
+            { id: "slides", label: "المذكرات", icon: ImageIcon },
+            ...(quizzesList.length > 0 ? [{ id: "quiz", label: quizzesList.length > 1 ? `الامتحانات (${quizzesList.length})` : "الامتحان", icon: ClipboardList }] : []),
+          ].map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              onClick={() => {
+                setActiveTab(id as typeof activeTab);
+                if (id === "quiz") { setActiveQuizIndex(null); setQuizStarted(false); setQuizResult(null); }
+              }}
+              className={cn(
+                "flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold transition-all text-sm",
+                activeTab === id ? (id === "quiz" ? "bg-accent text-black shadow-lg" : "bg-primary text-white shadow-lg") : "text-white/60 hover:text-white"
+              )}
+            >
+              <Icon className="w-4 h-4" /> {label}
+            </button>
+          ))}
+        </div>
 
-        {!isFocusMode && (
-          <>
-            <div className="mb-6">
-              <h1 className="text-2xl font-extrabold text-white mb-1">{lesson.title}</h1>
-              {lesson.description && <p className="text-slate-400">{lesson.description}</p>}
-            </div>
-            <div className="flex gap-2 mb-6 bg-black/20 p-1.5 rounded-2xl w-fit border border-white/5">
-              {[
-                { id: "video", label: "الفيديو", icon: Video },
-                { id: "slides", label: "المذكرات", icon: ImageIcon },
-                ...(lesson.quiz ? [{ id: "quiz", label: "الامتحان", icon: ClipboardList }] : []),
-              ].map(({ id, label, icon: Icon }) => (
-                <button
-                  key={id}
-                  onClick={() => setActiveTab(id as typeof activeTab)}
-                  className={cn(
-                    "flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold transition-all text-sm",
-                    activeTab === id ? (id === "quiz" ? "bg-accent text-black shadow-lg" : "bg-primary text-white shadow-lg") : "text-white/60 hover:text-white"
-                  )}
-                >
-                  <Icon className="w-4 h-4" /> {label}
-                </button>
-              ))}
-            </div>
-          </>
-        )}
-
-        <div className={cn("w-full max-w-6xl mx-auto", isFocusMode && "h-full w-full max-w-[100vw] px-0")}>
+        <div className="w-full max-w-6xl mx-auto">
 
           {/* VIDEO TAB */}
           {activeTab === "video" && (
@@ -474,40 +473,33 @@ export default function LessonPage() {
                   <Video className="w-16 h-16 text-slate-500 mx-auto mb-4" />
                   <p className="text-slate-400 text-lg">لم يُضف الفيديو بعد</p>
                 </div>
-              ) : (
-                <>
-                  {/* Video player */}
-                  {ytId ? (
-                    <div className={cn("rounded-3xl overflow-hidden bg-black shadow-2xl relative transition-all duration-500", isFocusMode ? "h-full w-full rounded-none" : "aspect-video")}>
-                      <YouTube
-                        key={ytId}
-                        videoId={ytId}
-                        className="w-full h-full absolute inset-0"
-                        opts={{ width: "100%", height: "100%", playerVars: { autoplay: 0, modestbranding: 1, rel: 0 } }}
-                        onPlay={() => setIsFocusMode(true)}
-                        onPause={() => setIsFocusMode(false)}
-                        onEnd={() => {
-                          setIsFocusMode(false);
-                          // Auto-advance to next video
-                          if (activeVideoIndex < videoUrls.length - 1) setActiveVideoIndex(i => i + 1);
-                        }}
-                      />
-                      {isFocusMode && (
-                        <button onClick={() => setIsFocusMode(false)} className="absolute top-4 right-4 bg-white/10 hover:bg-white/20 text-white backdrop-blur px-4 py-2 rounded-lg z-50 border border-white/20 text-sm font-bold">
-                          ✕ إنهاء وضع التركيز
-                        </button>
-                      )}
+              ) : videoUrls.length > 1 ? (
+                /* Netflix-style layout: player on left, playlist on right */
+                <div className="flex flex-col lg:flex-row gap-4">
+                  <div className="flex-1 min-w-0">
+                    {ytId ? (
+                      <div className="rounded-3xl overflow-hidden bg-black shadow-2xl relative aspect-video">
+                        <YouTube
+                          key={ytId}
+                          videoId={ytId}
+                          className="w-full h-full absolute inset-0"
+                          opts={{ width: "100%", height: "100%", playerVars: { autoplay: 0, modestbranding: 1, rel: 0 } }}
+                          onEnd={() => { if (activeVideoIndex < videoUrls.length - 1) setActiveVideoIndex(i => i + 1); }}
+                        />
+                      </div>
+                    ) : (
+                      <div className="glass-panel rounded-3xl p-10 text-center aspect-video flex items-center justify-center">
+                        <div><AlertCircle className="w-10 h-10 text-red-400 mx-auto mb-3" /><p className="text-slate-400">رابط الفيديو غير صالح</p></div>
+                      </div>
+                    )}
+                    <div className="mt-3 px-1">
+                      <p className="text-white font-bold text-lg">فيديو {activeVideoIndex + 1} من {videoUrls.length}</p>
                     </div>
-                  ) : (
-                    <div className="glass-panel rounded-3xl p-10 text-center">
-                      <AlertCircle className="w-10 h-10 text-red-400 mx-auto mb-3" />
-                      <p className="text-slate-400">رابط الفيديو غير صالح</p>
-                    </div>
-                  )}
-
-                  {/* Playlist selector — shown only when there are multiple videos */}
-                  {videoUrls.length > 1 && (
-                    <div className="mt-4 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                  </div>
+                  {/* Right sidebar playlist */}
+                  <div className="lg:w-72 xl:w-80 flex-shrink-0">
+                    <div className="bg-black/30 border border-white/5 rounded-3xl p-3 space-y-2 max-h-[60vh] overflow-y-auto">
+                      <p className="text-slate-400 text-xs font-bold px-2 pb-1 border-b border-white/10">قائمة التشغيل</p>
                       {videoUrls.map((url, i) => {
                         const vid = url.match(/(?:v=|\/)([0-9A-Za-z_-]{11})/)?.[1];
                         return (
@@ -515,28 +507,46 @@ export default function LessonPage() {
                             key={i}
                             onClick={() => setActiveVideoIndex(i)}
                             className={cn(
-                              "relative rounded-2xl overflow-hidden border-2 transition-all text-right",
-                              i === activeVideoIndex
-                                ? "border-primary shadow-[0_0_12px_rgba(14,165,233,0.4)] scale-[1.02]"
-                                : "border-white/10 hover:border-white/30 opacity-70 hover:opacity-100"
+                              "w-full flex items-center gap-3 p-2.5 rounded-2xl transition-all text-right",
+                              i === activeVideoIndex ? "bg-primary/15 border border-primary/30" : "hover:bg-white/5 border border-transparent"
                             )}
-                            style={{ aspectRatio: "16/9" }}
                           >
-                            {vid ? (
-                              <img src={`https://img.youtube.com/vi/${vid}/hqdefault.jpg`} alt={`فيديو ${i + 1}`} className="w-full h-full object-cover" />
-                            ) : (
-                              <div className="w-full h-full bg-black/60 flex items-center justify-center">
-                                <Video className="w-6 h-6 text-slate-500" />
-                              </div>
-                            )}
-                            <div className="absolute inset-0 bg-black/40 flex items-end p-2">
-                              <span className={cn("text-xs font-black px-2 py-0.5 rounded-full", i === activeVideoIndex ? "bg-primary text-white" : "bg-black/60 text-white/70")}>
-                                {i + 1}
-                              </span>
+                            <div className="w-16 aspect-video rounded-lg overflow-hidden flex-shrink-0 bg-black/50">
+                              {vid ? (
+                                <img src={`https://img.youtube.com/vi/${vid}/mqdefault.jpg`} alt="" className="w-full h-full object-cover" />
+                              ) : (
+                                <div className="w-full h-full flex items-center justify-center"><Video className="w-4 h-4 text-slate-500" /></div>
+                              )}
                             </div>
+                            <div className="flex-1 min-w-0">
+                              <p className={cn("font-bold text-sm truncate", i === activeVideoIndex ? "text-primary" : "text-white")}>
+                                فيديو {i + 1}
+                              </p>
+                              {i === activeVideoIndex && <p className="text-primary/70 text-xs flex items-center gap-1 mt-0.5"><span className="w-1.5 h-1.5 bg-primary rounded-full animate-pulse inline-block" />يعرض الآن</p>}
+                            </div>
+                            <span className={cn("text-xs font-black px-2 py-0.5 rounded-full shrink-0", i === activeVideoIndex ? "bg-primary text-white" : "bg-white/10 text-white/50")}>{i + 1}</span>
                           </button>
                         );
                       })}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                /* Single video */
+                <>
+                  {ytId ? (
+                    <div className="rounded-3xl overflow-hidden bg-black shadow-2xl relative aspect-video">
+                      <YouTube
+                        key={ytId}
+                        videoId={ytId}
+                        className="w-full h-full absolute inset-0"
+                        opts={{ width: "100%", height: "100%", playerVars: { autoplay: 0, modestbranding: 1, rel: 0 } }}
+                      />
+                    </div>
+                  ) : (
+                    <div className="glass-panel rounded-3xl p-10 text-center">
+                      <AlertCircle className="w-10 h-10 text-red-400 mx-auto mb-3" />
+                      <p className="text-slate-400">رابط الفيديو غير صالح</p>
                     </div>
                   )}
                 </>
@@ -617,52 +627,85 @@ export default function LessonPage() {
           )}
 
           {/* QUIZ TAB */}
-          {activeTab === "quiz" && lesson.quiz && (
-            <div className={cn("rounded-3xl", isFocusMode ? "h-full flex flex-col" : "glass-panel p-0 max-w-4xl mx-auto")}>
-              {!quizStarted ? (
-                <div className="text-center py-12 px-8">
-                  <div className="text-6xl mb-6">📝</div>
-                  <h2 className="text-3xl font-bold text-white mb-4">{lesson.quiz.title}</h2>
-                  <div className="flex justify-center gap-8 mb-8">
-                    <div className="flex flex-col items-center">
-                      <div className="text-3xl font-black text-primary">{lesson.quiz.timeLimitMinutes}</div>
-                      <div className="text-slate-400 text-sm flex items-center gap-1"><Clock className="w-4 h-4" /> دقيقة</div>
-                    </div>
-                    <div className="w-px bg-white/10" />
-                    <div className="flex flex-col items-center">
-                      <div className="text-3xl font-black text-accent">{lesson.quiz.questions.length}</div>
-                      <div className="text-slate-400 text-sm flex items-center gap-1"><ClipboardList className="w-4 h-4" /> أسئلة</div>
-                    </div>
-                    <div className="w-px bg-white/10" />
-                    <div className="flex flex-col items-center">
-                      <div className="text-3xl font-black text-amber-400">{MAX_HINTS}</div>
-                      <div className="text-slate-400 text-sm flex items-center gap-1"><Lightbulb className="w-4 h-4" /> تلميحات</div>
-                    </div>
-                  </div>
+          {activeTab === "quiz" && quizzesList.length > 0 && (
+            <div className="glass-panel p-0 max-w-4xl mx-auto rounded-3xl">
 
-                  <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl p-4 mb-6 text-right max-w-md mx-auto">
-                    <p className="text-amber-400 text-sm font-bold mb-1">⚠️ ملاحظة</p>
-                    <p className="text-amber-400/70 text-sm">الوقت يبدأ بمجرد الضغط على "ابدأ". بعد اختيار الإجابة تظهر التغذية الراجعة فوراً ولا يمكن تغيير الإجابة.</p>
+              {/* ── Quiz Selection Screen (when no quiz selected) ── */}
+              {activeQuizIndex === null && (
+                <div className="p-8">
+                  <div className="text-center mb-8">
+                    <div className="text-5xl mb-3">📝</div>
+                    <h2 className="text-2xl font-bold text-white">{quizzesList.length > 1 ? "اختر الامتحان" : quizzesList[0]?.title}</h2>
+                    {quizzesList.length === 1 && <p className="text-slate-400 mt-1">امتحان واحد متاح في هذا الدرس</p>}
                   </div>
-
-                  <button onClick={startQuiz} className="btn-accent text-xl px-16 py-4 rounded-2xl shadow-[0_0_30px_rgba(245,158,11,0.3)]">
-                    ابدأ الامتحان الآن 🚀
-                  </button>
+                  {quizzesList.length === 1 ? (
+                    <div className="text-center">
+                      <div className="flex justify-center gap-10 mb-8">
+                        <div className="flex flex-col items-center">
+                          <div className="text-3xl font-black text-primary">{quizzesList[0]?.timeLimitMinutes}</div>
+                          <div className="text-slate-400 text-sm flex items-center gap-1"><Clock className="w-4 h-4" /> دقيقة</div>
+                        </div>
+                        <div className="w-px bg-white/10" />
+                        <div className="flex flex-col items-center">
+                          <div className="text-3xl font-black text-accent">{quizzesList[0]?.questions?.length ?? 0}</div>
+                          <div className="text-slate-400 text-sm flex items-center gap-1"><ClipboardList className="w-4 h-4" /> أسئلة</div>
+                        </div>
+                        <div className="w-px bg-white/10" />
+                        <div className="flex flex-col items-center">
+                          <div className="text-3xl font-black text-amber-400">{MAX_HINTS}</div>
+                          <div className="text-slate-400 text-sm flex items-center gap-1"><Lightbulb className="w-4 h-4" /> تلميحات</div>
+                        </div>
+                      </div>
+                      <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl p-4 mb-6 text-right max-w-md mx-auto">
+                        <p className="text-amber-400 text-sm font-bold mb-1">⚠️ ملاحظة</p>
+                        <p className="text-amber-400/70 text-sm">الوقت يبدأ بمجرد الضغط على "ابدأ". بعد اختيار الإجابة تظهر التغذية الراجعة فوراً ولا يمكن تغيير الإجابة.</p>
+                      </div>
+                      <button onClick={() => { setActiveQuizIndex(0); startQuiz(); }} className="btn-accent text-xl px-16 py-4 rounded-2xl shadow-[0_0_30px_rgba(245,158,11,0.3)]">
+                        ابدأ الامتحان الآن 🚀
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {quizzesList.map((q: any, i: number) => (
+                        <button
+                          key={q.id || i}
+                          onClick={() => { setActiveQuizIndex(i); startQuiz(); }}
+                          className="w-full text-right bg-black/40 hover:bg-black/60 border border-white/10 hover:border-accent/40 rounded-2xl p-5 transition-all group"
+                        >
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-3">
+                              <span className="text-2xl font-black text-accent bg-accent/10 w-10 h-10 rounded-xl flex items-center justify-center border border-accent/20 group-hover:bg-accent/20 transition-all">{i + 1}</span>
+                              <div>
+                                <p className="text-white font-bold text-lg">{q.title || `امتحان ${i + 1}`}</p>
+                                <p className="text-slate-400 text-sm flex items-center gap-3 mt-0.5">
+                                  <span className="flex items-center gap-1"><ClipboardList className="w-3.5 h-3.5" /> {q.questions?.length ?? 0} سؤال</span>
+                                  <span className="flex items-center gap-1"><Clock className="w-3.5 h-3.5" /> {q.timeLimitMinutes} دقيقة</span>
+                                </p>
+                              </div>
+                            </div>
+                            <div className="bg-accent text-black font-black px-5 py-2.5 rounded-xl group-hover:shadow-[0_0_15px_rgba(245,158,11,0.4)] transition-all">
+                              ابدأ 🚀
+                            </div>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
-              ) : (
-                <div className={cn(isFocusMode ? "flex-1 flex flex-col h-full" : "")}>
+              )}
+
+              {/* ── Active Quiz (started) ── */}
+              {activeQuizIndex !== null && quizStarted && (
+                <div>
 
                   {/* ── Quiz Header ── */}
-                  <div className={cn(
-                    "flex flex-wrap items-center justify-between gap-3 border-b border-white/10",
-                    isFocusMode ? "px-8 py-4 bg-black/60 backdrop-blur" : "p-5 pb-4"
-                  )}>
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 p-5 pb-4">
                     {/* Left: Hint counter */}
                     <HintCounter hintsLeft={hintsLeft} />
 
                     {/* Center: question progress */}
                     <span className="text-white font-bold text-sm">
-                      سؤال {currentQuestion + 1} / {lesson.quiz.questions.length}
+                      سؤال {currentQuestion + 1} / {activeQuiz?.questions.length ?? 0}
                     </span>
 
                     {/* Right: timer */}
@@ -676,8 +719,8 @@ export default function LessonPage() {
                   </div>
 
                   {/* ── Progress bar ── */}
-                  <div className={cn("flex gap-1", isFocusMode ? "px-8 pt-3" : "px-5 pt-4")}>
-                    {lesson.quiz.questions.map((q, i) => {
+                  <div className="flex gap-1 px-5 pt-4">
+                    {(activeQuiz?.questions ?? []).map((q: any, i: number) => {
                       const isAnswered = answers[q.id] !== undefined;
                       const isCorrectAnswer = answers[q.id] === q.correctIndex;
                       return (
@@ -697,7 +740,7 @@ export default function LessonPage() {
                   </div>
 
                   {/* ── Question Body ── */}
-                  <div className={cn("flex-1 overflow-y-auto", isFocusMode ? "px-8 py-6" : "p-5 pt-6")}>
+                  <div className="p-5 pt-6">
 
                     {/* Difficulty badge */}
                     {currentQ?.difficulty && (

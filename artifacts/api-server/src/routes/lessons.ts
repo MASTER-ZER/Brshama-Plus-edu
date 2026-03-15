@@ -25,12 +25,12 @@ router.get("/:lessonId", authenticate, async (req: AuthRequest, res) => {
   }
 
   const slides = await db.select().from(slidesTable).where(eq(slidesTable.lessonId, lessonId));
-  const [quiz] = await db.select().from(quizzesTable).where(eq(quizzesTable.lessonId, lessonId));
+  const allQuizzes = await db.select().from(quizzesTable).where(eq(quizzesTable.lessonId, lessonId));
+  const sortedQuizzes = allQuizzes.sort((a, b) => ((a as any).order_index || 0) - ((b as any).order_index || 0));
 
-  let quizData = null;
-  if (quiz) {
+  const quizzesData = await Promise.all(sortedQuizzes.map(async (quiz) => {
     const questions = await db.select().from(questionsTable).where(eq(questionsTable.quizId, quiz.id));
-    quizData = {
+    return {
       id: quiz.id,
       title: quiz.title,
       timeLimitMinutes: quiz.timeLimitMinutes,
@@ -45,9 +45,8 @@ router.get("/:lessonId", authenticate, async (req: AuthRequest, res) => {
         incorrectExplanation: q.incorrectExplanation || null,
       })),
     };
-  }
+  }));
 
-  // Parse multiple video URLs
   let videoUrls: string[] = [];
   if ((lesson as any).videoUrls) {
     try { videoUrls = JSON.parse((lesson as any).videoUrls); } catch { videoUrls = []; }
@@ -68,7 +67,8 @@ router.get("/:lessonId", authenticate, async (req: AuthRequest, res) => {
       type: s.type,
       orderIndex: s.orderIndex,
     })),
-    quiz: quizData,
+    quizzes: quizzesData,
+    quiz: quizzesData[0] || null,
   });
 });
 

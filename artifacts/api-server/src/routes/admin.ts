@@ -406,16 +406,7 @@ router.post("/lessons/:lessonId/quiz", async (req, res) => {
   const lessonId = parseInt(req.params.lessonId as string);
   const { title, timeLimitMinutes, questions } = req.body;
 
-  const [existing] = await db.select().from(quizzesTable).where(eq(quizzesTable.lessonId, lessonId));
-  let quiz;
-
-  if (existing) {
-    await db.delete(questionsTable).where(eq(questionsTable.quizId, existing.id));
-    [quiz] = await db.update(quizzesTable).set({ title, timeLimitMinutes })
-      .where(eq(quizzesTable.id, existing.id)).returning();
-  } else {
-    [quiz] = await db.insert(quizzesTable).values({ lessonId, title, timeLimitMinutes }).returning();
-  }
+  const [quiz] = await db.insert(quizzesTable).values({ lessonId, title, timeLimitMinutes }).returning();
 
   const insertedQuestions = [];
   for (let i = 0; i < questions.length; i++) {
@@ -445,6 +436,48 @@ router.post("/lessons/:lessonId/quiz", async (req, res) => {
     timeLimitMinutes: quiz.timeLimitMinutes,
     questions: insertedQuestions,
   });
+});
+
+router.put("/quizzes/:quizId", async (req, res) => {
+  const quizId = parseInt(req.params.quizId as string);
+  const { title, timeLimitMinutes, questions } = req.body;
+
+  const [quiz] = await db.update(quizzesTable).set({ title, timeLimitMinutes })
+    .where(eq(quizzesTable.id, quizId)).returning();
+  if (!quiz) return res.status(404).json({ error: "Quiz not found" });
+
+  await db.delete(questionsTable).where(eq(questionsTable.quizId, quizId));
+
+  const insertedQuestions = [];
+  for (let i = 0; i < questions.length; i++) {
+    const q = questions[i];
+    const [iq] = await db.insert(questionsTable).values({
+      quizId,
+      text: q.text,
+      options: q.options,
+      correctIndex: q.correctIndex,
+      orderIndex: i,
+      hint: q.hint || null,
+      correctExplanation: q.correctExplanation || null,
+      incorrectExplanation: q.incorrectExplanation || null,
+      difficulty: q.difficulty || "medium",
+    }).returning();
+    insertedQuestions.push({
+      id: iq.id, text: iq.text, options: iq.options,
+      correctIndex: iq.correctIndex, difficulty: iq.difficulty,
+      hint: iq.hint, correctExplanation: iq.correctExplanation,
+      incorrectExplanation: iq.incorrectExplanation,
+    });
+  }
+
+  return res.json({ id: quiz.id, title: quiz.title, timeLimitMinutes: quiz.timeLimitMinutes, questions: insertedQuestions });
+});
+
+router.delete("/quizzes/:quizId", async (req, res) => {
+  const quizId = parseInt(req.params.quizId as string);
+  await db.delete(questionsTable).where(eq(questionsTable.quizId, quizId));
+  await db.delete(quizzesTable).where(eq(quizzesTable.id, quizId));
+  return res.json({ success: true });
 });
 
 // Full course tree (for admin content editor)
@@ -494,12 +527,12 @@ router.get("/lessons/:lessonId/full", async (req, res) => {
   if (!lesson) return res.status(404).json({ error: "Not Found" });
 
   const slides = await db.select().from(slidesTable).where(eq(slidesTable.lessonId, lessonId));
-  const [quiz] = await db.select().from(quizzesTable).where(eq(quizzesTable.lessonId, lessonId));
+  const allQuizzes = await db.select().from(quizzesTable).where(eq(quizzesTable.lessonId, lessonId));
+  const sortedQuizzes = allQuizzes.sort((a, b) => ((a as any).order_index ?? 0) - ((b as any).order_index ?? 0));
 
-  let quizData = null;
-  if (quiz) {
+  const quizzesData = await Promise.all(sortedQuizzes.map(async (quiz) => {
     const questions = await db.select().from(questionsTable).where(eq(questionsTable.quizId, quiz.id));
-    quizData = {
+    return {
       id: quiz.id,
       title: quiz.title,
       timeLimitMinutes: quiz.timeLimitMinutes,
@@ -514,9 +547,8 @@ router.get("/lessons/:lessonId/full", async (req, res) => {
         incorrectExplanation: q.incorrectExplanation || "",
       })),
     };
-  }
+  }));
 
-  // Parse stored videoUrls JSON; fall back to single videoUrl
   let videoUrls: string[] = [];
   if ((lesson as any).videoUrls) {
     try { videoUrls = JSON.parse((lesson as any).videoUrls); } catch { videoUrls = []; }
@@ -537,7 +569,8 @@ router.get("/lessons/:lessonId/full", async (req, res) => {
       type: s.type,
       orderIndex: s.orderIndex,
     })),
-    quiz: quizData,
+    quizzes: quizzesData,
+    quiz: quizzesData[0] || null,
   });
 });
 

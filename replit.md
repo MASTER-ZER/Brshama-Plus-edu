@@ -69,7 +69,7 @@ artifacts-monorepo/
 - `units` - Course sections/chapters
 - `lessons` - Individual lessons with video/slides
 - `slides` - Lesson slide images/PDFs
-- `quizzes` - MCQ quizzes per lesson
+- `quizzes` - MCQ quizzes per lesson (multiple quizzes per lesson supported, no UNIQUE constraint on lesson_id)
 - `questions` - Quiz questions with options
 - `quiz_attempts` - Student quiz results
 - `payment_methods` - Vodafone Cash, InstaPay, etc.
