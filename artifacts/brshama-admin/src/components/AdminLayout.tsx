@@ -10,6 +10,8 @@ import {
   LogOut,
   Menu,
   X,
+  Trophy,
+  Shield,
 } from "lucide-react";
 import { useState } from "react";
 
@@ -18,7 +20,9 @@ const NAV = [
   { href: "/payments", label: "طلبات الدفع", icon: CreditCard },
   { href: "/users", label: "الطلاب", icon: Users },
   { href: "/content", label: "إدارة المحتوى", icon: BookOpen },
+  { href: "/competitions", label: "المسابقات", icon: Trophy },
   { href: "/payment-methods", label: "طرق الدفع", icon: Wallet },
+  { href: "/admins", label: "المشرفين", icon: Shield },
 ];
 
 export function AdminLayout({ children }: { children: React.ReactNode }) {

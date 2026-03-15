@@ -13,6 +13,7 @@ import StudentHome from "@/pages/StudentHome";
 import CourseDetail from "@/pages/CourseDetail";
 import PaymentFlow from "@/pages/PaymentFlow";
 import LessonPage from "@/pages/LessonPage";
+import CompetitionPage from "@/pages/CompetitionPage";
 import AdminDashboard from "@/pages/admin/AdminDashboard";
 import AdminPayments from "@/pages/admin/AdminPayments";
 import AdminUsers from "@/pages/admin/AdminUsers";
@@ -31,6 +32,7 @@ function Router() {
       <Route path="/courses/:id" component={CourseDetail} />
       <Route path="/payment/:courseId" component={PaymentFlow} />
       <Route path="/lessons/:id" component={LessonPage} />
+      <Route path="/competitions/:id" component={CompetitionPage} />
       
       <Route path="/admin" component={AdminDashboard} />
       <Route path="/admin/payments" component={AdminPayments} />

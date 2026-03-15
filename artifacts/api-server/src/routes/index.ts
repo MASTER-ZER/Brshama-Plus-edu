@@ -8,6 +8,7 @@ import quizzesRouter from "./quizzes.js";
 import paymentsRouter from "./payments.js";
 import adminRouter from "./admin.js";
 import youtubeRouter from "./youtube.js";
+import competitionsRouter from "./competitions.js";
 
 const router: IRouter = Router();
 
@@ -20,5 +21,6 @@ router.use("/quizzes", quizzesRouter);
 router.use("/payments", paymentsRouter);
 router.use("/admin", adminRouter);
 router.use("/youtube", youtubeRouter);
+router.use(competitionsRouter);
 
 export default router;

@@ -5,8 +5,9 @@ import {
   quizzesTable, questionsTable, quizAttemptsTable,
   paymentRequestsTable, paymentMethodsTable, subscriptionsTable
 } from "@workspace/db/schema";
-import { eq, and, sql, gte, count } from "drizzle-orm";
+import { eq, and, sql, gte, count, ne } from "drizzle-orm";
 import { authenticate, requireAdmin, AuthRequest } from "../middlewares/authenticate.js";
+import { hashPassword } from "../lib/auth.js";
 import multer from "multer";
 import path from "path";
 import fs from "fs";
@@ -524,6 +525,40 @@ router.put("/payment-methods/:methodId", async (req, res) => {
     .where(eq(paymentMethodsTable.id, parseInt(req.params.methodId)))
     .returning();
   return res.json(method);
+});
+
+// ─── Admin Management ──────────────────────────────────────────────────────
+router.get("/admins", async (_req, res) => {
+  const admins = await db.select({
+    id: usersTable.id,
+    email: usersTable.email,
+    fullName: usersTable.fullName,
+    createdAt: usersTable.createdAt,
+  }).from(usersTable).where(eq(usersTable.role, "admin"));
+  return res.json(admins);
+});
+
+router.post("/admins", async (req, res) => {
+  const { email, password, fullName } = req.body;
+  if (!email || !password) return res.status(400).json({ error: "البريد وكلمة المرور مطلوبان" });
+  const existing = await db.select().from(usersTable).where(eq(usersTable.email, email.toLowerCase().trim()));
+  if (existing.length > 0) return res.status(409).json({ error: "البريد مستخدم بالفعل" });
+  const [admin] = await db.insert(usersTable).values({
+    email: email.toLowerCase().trim(),
+    passwordHash: hashPassword(password),
+    role: "admin",
+    fullName: fullName || null,
+    isBanned: false,
+    onboardingCompleted: true,
+  }).returning({ id: usersTable.id, email: usersTable.email, fullName: usersTable.fullName, createdAt: usersTable.createdAt });
+  return res.status(201).json(admin);
+});
+
+router.delete("/admins/:adminId", async (req: AuthRequest, res) => {
+  const adminId = parseInt(req.params.adminId);
+  if (adminId === req.user!.id) return res.status(400).json({ error: "لا يمكنك حذف حسابك الخاص" });
+  await db.delete(usersTable).where(and(eq(usersTable.id, adminId), eq(usersTable.role, "admin")));
+  return res.json({ success: true });
 });
 
 export default router;

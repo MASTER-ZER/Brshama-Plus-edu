@@ -2,10 +2,9 @@ import { useState, useRef, useEffect } from "react";
 import { Link } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  PlayCircle, CheckCircle, BookOpen, Star, User,
+  PlayCircle, CheckCircle, BookOpen, User,
   Phone, MapPin, Camera, Loader2, Save, Zap,
-  Clock, Award, Target, Flame, Trophy, Shield,
-  ChevronLeft, Sparkles, Lock,
+  Clock, Trophy, Shield, ChevronLeft, Sparkles, Lock, Target, Medal
 } from "lucide-react";
 import { useGetCourses } from "@workspace/api-client-react";
 import { useAuth, useAuthHeaders } from "@/hooks/use-auth";
@@ -20,11 +19,12 @@ const EGYPTIAN_GOVERNORATES = [
   "قنا", "شمال سيناء", "سوهاج", "البحر الأحمر"
 ];
 
-type Tab = "courses" | "subscriptions" | "profile";
+type Tab = "courses" | "subscriptions" | "competitions" | "profile";
 
 const TABS = [
   { key: "courses" as Tab, label: "المواد", icon: BookOpen, color: "from-primary to-blue-500" },
   { key: "subscriptions" as Tab, label: "رحلاتي", icon: Trophy, color: "from-amber-500 to-orange-500" },
+  { key: "competitions" as Tab, label: "مسابقات", icon: Medal, color: "from-rose-500 to-pink-600" },
   { key: "profile" as Tab, label: "بطاقتي", icon: Shield, color: "from-purple-500 to-pink-500" },
 ];
 
@@ -81,6 +81,11 @@ export default function StudentHome() {
         {activeTab === "subscriptions" && (
           <motion.div key="subscriptions" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -16 }} transition={{ duration: 0.25 }}>
             <SubscriptionsTab headers={headers} />
+          </motion.div>
+        )}
+        {activeTab === "competitions" && (
+          <motion.div key="competitions" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -16 }} transition={{ duration: 0.25 }}>
+            <CompetitionsTab />
           </motion.div>
         )}
         {activeTab === "profile" && (
@@ -307,6 +312,118 @@ function SubscriptionsTab({ headers }: { headers: any }) {
           </motion.div>
         ))}
       </div>
+    </div>
+  );
+}
+
+// ─── Competitions Tab ──────────────────────────────────────────────────────────
+
+type CompetitionBrief = {
+  id: number; title: string; description?: string; timeLimitMinutes: number;
+  prize?: string; questionCount: number; hasSubmitted: boolean;
+  mySubmission: { score: string; timeTakenSeconds: number } | null;
+};
+
+function CompetitionsTab() {
+  const [comps, setComps] = useState<CompetitionBrief[] | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const token = localStorage.getItem("auth_token");
+    fetch("/api/competitions", { headers: token ? { Authorization: `Bearer ${token}` } : undefined })
+      .then(r => r.json()).then(setComps).finally(() => setLoading(false));
+  }, []);
+
+  if (loading) {
+    return (
+      <div className="flex flex-col items-center justify-center h-64 gap-4">
+        <div className="relative w-16 h-16">
+          <div className="absolute inset-0 rounded-full border-4 border-rose-500/20 animate-ping" />
+          <div className="absolute inset-2 rounded-full border-4 border-t-rose-500 border-r-transparent border-b-transparent border-l-transparent animate-spin" />
+        </div>
+        <p className="text-white/50 text-sm">جاري تحميل المسابقات...</p>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <div className="mb-6 flex items-center gap-3">
+        <Medal className="w-6 h-6 text-rose-400" />
+        <div>
+          <h2 className="text-xl font-black text-white">المسابقات النشطة</h2>
+          <p className="text-white/40 text-xs">تنافس مع زملائك واحصل على المراكز الأولى</p>
+        </div>
+      </div>
+
+      {!comps?.length ? (
+        <div className="text-center py-16">
+          <div className="text-6xl mb-4">🏆</div>
+          <h3 className="text-xl font-black text-white mb-2">لا توجد مسابقات نشطة</h3>
+          <p className="text-white/50 text-sm">ترقب! ستُضاف مسابقات قريباً</p>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {comps.map((comp, idx) => (
+            <motion.div
+              key={comp.id}
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: idx * 0.08, type: "spring", bounce: 0.2 }}
+              className="relative rounded-3xl overflow-hidden border border-rose-500/20 group hover:border-rose-500/40 transition-all"
+            >
+              <div className="absolute inset-0 bg-gradient-to-br from-rose-500/8 to-pink-600/5" />
+              <div className="relative p-5">
+                <div className="flex items-start justify-between mb-3">
+                  <div className="flex-1 min-w-0 ml-3">
+                    <h3 className="text-base font-black text-white mb-1 truncate">{comp.title}</h3>
+                    {comp.description && <p className="text-white/50 text-xs line-clamp-2">{comp.description}</p>}
+                  </div>
+                  {comp.hasSubmitted ? (
+                    <span className="shrink-0 text-xs bg-green-500/20 text-green-400 border border-green-500/30 px-2.5 py-1 rounded-full font-bold">✓ شاركت</span>
+                  ) : (
+                    <span className="shrink-0 text-xs bg-rose-500/20 text-rose-400 border border-rose-500/30 px-2.5 py-1 rounded-full font-bold animate-pulse">🔴 نشطة</span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-4 mb-4">
+                  <span className="flex items-center gap-1.5 text-xs text-white/40">
+                    <Clock className="w-3.5 h-3.5" /> {comp.timeLimitMinutes} دقيقة
+                  </span>
+                  <span className="flex items-center gap-1.5 text-xs text-white/40">
+                    <Target className="w-3.5 h-3.5" /> {comp.questionCount} سؤال
+                  </span>
+                  {comp.prize && (
+                    <span className="flex items-center gap-1.5 text-xs text-amber-400/80">
+                      🎁 {comp.prize}
+                    </span>
+                  )}
+                </div>
+
+                {comp.hasSubmitted && comp.mySubmission ? (
+                  <div className="flex items-center gap-3">
+                    <div className="flex-1 bg-green-500/10 border border-green-500/20 rounded-2xl p-3 text-center">
+                      <div className="text-green-400 font-black text-lg">{Math.round(parseFloat(comp.mySubmission.score))}%</div>
+                      <div className="text-white/40 text-xs">نتيجتك</div>
+                    </div>
+                    <Link href={`/competitions/${comp.id}`} className="flex-1">
+                      <button className="w-full bg-white/10 hover:bg-white/15 text-white py-2.5 rounded-2xl font-bold text-sm transition-all flex items-center justify-center gap-1.5">
+                        <Trophy className="w-4 h-4 text-amber-400" /> الليدربورد
+                      </button>
+                    </Link>
+                  </div>
+                ) : (
+                  <Link href={`/competitions/${comp.id}`}>
+                    <button className="w-full bg-gradient-to-r from-rose-500 to-pink-600 text-white py-3 rounded-2xl font-black text-sm shadow-lg shadow-rose-500/20 hover:scale-[1.02] transition-all active:scale-[0.98]">
+                      ⚡ خوض المسابقة
+                    </button>
+                  </Link>
+                )}
+              </div>
+            </motion.div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
