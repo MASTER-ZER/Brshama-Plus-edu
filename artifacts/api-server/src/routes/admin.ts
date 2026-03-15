@@ -3,12 +3,13 @@ import { db } from "@workspace/db";
 import {
   usersTable, coursesTable, unitsTable, lessonsTable, slidesTable,
   quizzesTable, questionsTable, quizAttemptsTable,
-  paymentRequestsTable, paymentMethodsTable, subscriptionsTable, couponsTable
+  paymentRequestsTable, paymentMethodsTable, subscriptionsTable, couponsTable,
+  telegramRecipientsTable
 } from "@workspace/db/schema";
 import { eq, and, sql, gte, count, ne, lt } from "drizzle-orm";
 import { authenticate, requireAdmin, AuthRequest } from "../middlewares/authenticate.js";
 import { hashPassword } from "../lib/auth.js";
-import { TG } from "../lib/telegram.js";
+import { TG, invalidateTGCache } from "../lib/telegram.js";
 import multer from "multer";
 
 const slideUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
@@ -686,6 +687,35 @@ router.put("/coupons/:id", async (req, res) => {
 
 router.delete("/coupons/:id", async (req, res) => {
   await db.delete(couponsTable).where(eq(couponsTable.id, parseInt(req.params.id as string)));
+  return res.json({ success: true });
+});
+
+// ─── Telegram Recipients ─────────────────────────────────────────────────────
+
+router.get("/telegram-recipients", async (_req, res) => {
+  const rows = await db.select().from(telegramRecipientsTable).orderBy(telegramRecipientsTable.createdAt);
+  return res.json(rows);
+});
+
+router.post("/telegram-recipients", async (req, res) => {
+  const { chatId, label } = req.body as { chatId: string; label?: string };
+  if (!chatId?.trim()) return res.status(400).json({ error: "chat_id مطلوب" });
+  const existing = await db.select().from(telegramRecipientsTable)
+    .where(eq(telegramRecipientsTable.chatId, chatId.trim()));
+  if (existing.length > 0) return res.status(400).json({ error: "هذا الـ ID موجود بالفعل" });
+  const [row] = await db.insert(telegramRecipientsTable)
+    .values({ chatId: chatId.trim(), label: label?.trim() ?? "" })
+    .returning();
+  invalidateTGCache();
+  return res.status(201).json(row);
+});
+
+router.delete("/telegram-recipients/:id", async (req, res) => {
+  const id = parseInt(req.params.id as string);
+  const remaining = await db.select().from(telegramRecipientsTable);
+  if (remaining.length <= 1) return res.status(400).json({ error: "يجب أن يبقى مستلم واحد على الأقل" });
+  await db.delete(telegramRecipientsTable).where(eq(telegramRecipientsTable.id, id));
+  invalidateTGCache();
   return res.json({ success: true });
 });
 

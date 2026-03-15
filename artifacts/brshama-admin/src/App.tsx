@@ -11,6 +11,7 @@ import PaymentMethods from "@/pages/PaymentMethods";
 import Competitions from "@/pages/Competitions";
 import AdminManagement from "@/pages/AdminManagement";
 import Coupons from "@/pages/Coupons";
+import Settings from "@/pages/Settings";
 
 const queryClient = new QueryClient();
 
@@ -26,6 +27,7 @@ function Router() {
       <Route path="/competitions" component={Competitions} />
       <Route path="/admins" component={AdminManagement} />
       <Route path="/coupons" component={Coupons} />
+      <Route path="/settings" component={Settings} />
     </Switch>
   );
 }

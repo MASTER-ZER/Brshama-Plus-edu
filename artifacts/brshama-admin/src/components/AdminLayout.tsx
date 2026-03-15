@@ -15,6 +15,7 @@ import {
   Sun,
   Moon,
   Tag,
+  Settings2,
 } from "lucide-react";
 import { useState } from "react";
 import { useTheme } from "next-themes";
@@ -28,6 +29,7 @@ const NAV = [
   { href: "/coupons", label: "كوبونات الخصم", icon: Tag },
   { href: "/payment-methods", label: "طرق الدفع", icon: Wallet },
   { href: "/admins", label: "المشرفين", icon: Shield },
+  { href: "/settings", label: "الإعدادات", icon: Settings2 },
 ];
 
 export function AdminLayout({ children }: { children: React.ReactNode }) {

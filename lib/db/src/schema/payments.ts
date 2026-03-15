@@ -47,6 +47,15 @@ export const couponsTable = pgTable("coupons", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+export const telegramRecipientsTable = pgTable("telegram_recipients", {
+  id: serial("id").primaryKey(),
+  chatId: text("chat_id").notNull().unique(),
+  label: text("label").notNull().default(""),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export type TelegramRecipient = typeof telegramRecipientsTable.$inferSelect;
+
 export const insertPaymentMethodSchema = createInsertSchema(paymentMethodsTable).omit({ id: true, createdAt: true });
 export const insertPaymentRequestSchema = createInsertSchema(paymentRequestsTable).omit({ id: true, createdAt: true, updatedAt: true });
 export const insertSubscriptionSchema = createInsertSchema(subscriptionsTable).omit({ id: true, createdAt: true });
