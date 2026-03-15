@@ -5,7 +5,9 @@ import { z } from "zod/v4";
 export const usersTable = pgTable("users", {
   id: serial("id").primaryKey(),
   email: text("email").notNull().unique(),
-  passwordHash: text("password_hash").notNull(),
+  passwordHash: text("password_hash"),
+  googleId: text("google_id").unique(),
+  profilePhoto: text("profile_photo"),
   role: text("role").notNull().default("student"),
   isBanned: boolean("is_banned").notNull().default(false),
   onboardingCompleted: boolean("onboarding_completed").notNull().default(false),

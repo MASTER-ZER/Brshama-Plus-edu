@@ -1,64 +1,62 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { usersTable } from "@workspace/db/schema";
-import { eq } from "drizzle-orm";
-import { hashPassword, verifyPassword, generateToken } from "../lib/auth.js";
+import { eq, or } from "drizzle-orm";
+import { generateToken } from "../lib/auth.js";
 import { authenticate, AuthRequest } from "../middlewares/authenticate.js";
+import { OAuth2Client } from "google-auth-library";
+
+const GOOGLE_CLIENT_ID = "88790689864-vh31oqjca7r6c13lt14ctp5oav2225gn.apps.googleusercontent.com";
+const googleClient = new OAuth2Client(GOOGLE_CLIENT_ID);
 
 const router = Router();
 
-router.post("/register", async (req, res) => {
-  const { email, password } = req.body;
-  if (!email || !password) {
-    return res.status(400).json({ error: "Bad Request", message: "Email and password are required" });
-  }
-  if (password.length < 6) {
-    return res.status(400).json({ error: "Bad Request", message: "Password must be at least 6 characters" });
+router.post("/google", async (req, res) => {
+  const { credential } = req.body;
+  if (!credential) {
+    return res.status(400).json({ error: "Bad Request", message: "Google credential required" });
   }
 
-  const [existing] = await db.select().from(usersTable).where(eq(usersTable.email, email.toLowerCase()));
-  if (existing) {
-    return res.status(400).json({ error: "Bad Request", message: "Email already registered" });
+  let payload: any;
+  try {
+    const ticket = await googleClient.verifyIdToken({
+      idToken: credential,
+      audience: GOOGLE_CLIENT_ID,
+    });
+    payload = ticket.getPayload();
+  } catch (e) {
+    return res.status(401).json({ error: "Unauthorized", message: "Invalid Google credential" });
   }
 
-  const passwordHash = hashPassword(password);
-  const [user] = await db.insert(usersTable).values({
-    email: email.toLowerCase(),
-    passwordHash,
-    role: "student",
-    isBanned: false,
-    onboardingCompleted: false,
-  }).returning();
-
-  const token = generateToken(user.id, user.role);
-  return res.status(201).json({
-    user: {
-      id: user.id,
-      email: user.email,
-      role: user.role,
-      onboardingCompleted: user.onboardingCompleted,
-      isBanned: user.isBanned,
-      fullName: user.fullName,
-      grade: user.grade,
-      semester: user.semester,
-      phone: user.phone,
-      birthDate: user.birthDate,
-      gender: user.gender,
-      governorate: user.governorate,
-    },
-    token,
-  });
-});
-
-router.post("/login", async (req, res) => {
-  const { email, password } = req.body;
-  if (!email || !password) {
-    return res.status(400).json({ error: "Bad Request", message: "Email and password are required" });
+  if (!payload?.email) {
+    return res.status(400).json({ error: "Bad Request", message: "Could not get email from Google" });
   }
 
-  const [user] = await db.select().from(usersTable).where(eq(usersTable.email, email.toLowerCase()));
-  if (!user || !verifyPassword(password, user.passwordHash)) {
-    return res.status(401).json({ error: "Unauthorized", message: "Invalid email or password" });
+  const { sub: googleId, email, name, picture } = payload;
+
+  let [user] = await db.select().from(usersTable).where(
+    or(eq(usersTable.googleId, googleId), eq(usersTable.email, email.toLowerCase()))
+  );
+
+  const isNewUser = !user;
+
+  if (!user) {
+    const [created] = await db.insert(usersTable).values({
+      email: email.toLowerCase(),
+      googleId,
+      fullName: name || null,
+      profilePhoto: picture || null,
+      role: "student",
+      isBanned: false,
+      onboardingCompleted: false,
+    }).returning();
+    user = created;
+  } else if (!user.googleId) {
+    const [updated] = await db.update(usersTable)
+      .set({ googleId, profilePhoto: user.profilePhoto || picture || null })
+      .where(eq(usersTable.id, user.id))
+      .returning();
+    user = updated;
   }
 
   if (user.isBanned) {
@@ -67,6 +65,7 @@ router.post("/login", async (req, res) => {
 
   const token = generateToken(user.id, user.role);
   return res.json({
+    isNewUser,
     user: {
       id: user.id,
       email: user.email,
@@ -80,9 +79,89 @@ router.post("/login", async (req, res) => {
       birthDate: user.birthDate,
       gender: user.gender,
       governorate: user.governorate,
+      profilePhoto: user.profilePhoto,
     },
     token,
   });
+});
+
+async function findOrCreateGoogleUser(googleId: string, email: string, name: string | null, picture: string | null) {
+  let [user] = await db.select().from(usersTable).where(
+    or(eq(usersTable.googleId, googleId), eq(usersTable.email, email.toLowerCase()))
+  );
+
+  const isNewUser = !user;
+
+  if (!user) {
+    const [created] = await db.insert(usersTable).values({
+      email: email.toLowerCase(),
+      googleId,
+      fullName: name || null,
+      profilePhoto: picture || null,
+      role: "student",
+      isBanned: false,
+      onboardingCompleted: false,
+    }).returning();
+    user = created;
+  } else if (!user.googleId) {
+    const [updated] = await db.update(usersTable)
+      .set({ googleId, profilePhoto: user.profilePhoto || picture || null })
+      .where(eq(usersTable.id, user.id))
+      .returning();
+    user = updated;
+  }
+
+  return { user, isNewUser };
+}
+
+function buildUserResponse(user: any) {
+  return {
+    id: user.id,
+    email: user.email,
+    role: user.role,
+    onboardingCompleted: user.onboardingCompleted,
+    isBanned: user.isBanned,
+    fullName: user.fullName,
+    grade: user.grade,
+    semester: user.semester,
+    phone: user.phone,
+    birthDate: user.birthDate,
+    gender: user.gender,
+    governorate: user.governorate,
+    profilePhoto: user.profilePhoto,
+  };
+}
+
+router.post("/google-token", async (req, res) => {
+  const { accessToken, userInfo } = req.body;
+  if (!accessToken || !userInfo?.sub || !userInfo?.email) {
+    return res.status(400).json({ error: "Bad Request", message: "Access token and user info required" });
+  }
+
+  try {
+    const verifyRes = await fetch(`https://www.googleapis.com/oauth2/v3/userinfo`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!verifyRes.ok) {
+      return res.status(401).json({ error: "Unauthorized", message: "Invalid Google access token" });
+    }
+    const verified = await verifyRes.json();
+    if (verified.sub !== userInfo.sub) {
+      return res.status(401).json({ error: "Unauthorized", message: "Token mismatch" });
+    }
+  } catch {
+    return res.status(401).json({ error: "Unauthorized", message: "Could not verify Google token" });
+  }
+
+  const { sub: googleId, email, name, picture } = userInfo;
+  const { user, isNewUser } = await findOrCreateGoogleUser(googleId, email, name || null, picture || null);
+
+  if (user.isBanned) {
+    return res.status(403).json({ error: "Forbidden", message: "Your account has been banned" });
+  }
+
+  const token = generateToken(user.id, user.role);
+  return res.json({ isNewUser, user: buildUserResponse(user), token });
 });
 
 router.post("/logout", (_req, res) => {
@@ -105,6 +184,7 @@ router.get("/me", authenticate, async (req: AuthRequest, res) => {
     birthDate: user.birthDate,
     gender: user.gender,
     governorate: user.governorate,
+    profilePhoto: user.profilePhoto,
   });
 });
 

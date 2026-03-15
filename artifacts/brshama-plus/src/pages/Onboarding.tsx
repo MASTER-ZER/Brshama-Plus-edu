@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useLocation } from "wouter";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -8,10 +9,16 @@ import { useCompleteOnboarding } from "@workspace/api-client-react";
 import { useAuthHeaders } from "@/hooks/use-auth";
 import { cn } from "@/lib/utils";
 
-const EGYPTIAN_GRADES = [
-  "الصف الرابع الابتدائي", "الصف الخامس الابتدائي", "الصف السادس الابتدائي",
-  "الأول الإعدادي", "الثاني الإعدادي", "الثالث الإعدادي",
-  "الأول الثانوي", "الثاني الثانوي", "الثالث الثانوي"
+const BASE_GRADES = [
+  { value: "الصف الرابع الابتدائي", tracks: [] },
+  { value: "الصف الخامس الابتدائي", tracks: [] },
+  { value: "الصف السادس الابتدائي", tracks: [] },
+  { value: "الأول الإعدادي", tracks: [] },
+  { value: "الثاني الإعدادي", tracks: [] },
+  { value: "الثالث الإعدادي", tracks: [] },
+  { value: "الأول الثانوي", tracks: [] },
+  { value: "الثاني الثانوي", tracks: ["علمي", "أدبي"] },
+  { value: "الثالث الثانوي", tracks: ["علمي رياضة", "علمي علوم", "أدبي"] },
 ];
 
 const EGYPTIAN_GOVERNORATES = [
@@ -38,13 +45,41 @@ export default function Onboarding() {
   const [, setLocation] = useLocation();
   const headers = useAuthHeaders();
   const completeMutation = useCompleteOnboarding({ ...headers });
+  const [selectedBaseGrade, setSelectedBaseGrade] = useState("");
+  const [selectedTrack, setSelectedTrack] = useState("");
+  const [gradeError, setGradeError] = useState("");
 
-  const { register, handleSubmit, control, formState: { errors } } = useForm<FormData>({
+  const { register, handleSubmit, control, setValue, formState: { errors } } = useForm<FormData>({
     resolver: zodResolver(schema),
     defaultValues: { semester: "first" }
   });
 
+  const currentBaseGrade = BASE_GRADES.find(g => g.value === selectedBaseGrade);
+  const needsTrack = currentBaseGrade && currentBaseGrade.tracks.length > 0;
+
+  const handleBaseGradeChange = (value: string) => {
+    setSelectedBaseGrade(value);
+    setSelectedTrack("");
+    setGradeError("");
+    const gradeInfo = BASE_GRADES.find(g => g.value === value);
+    if (gradeInfo && gradeInfo.tracks.length === 0) {
+      setValue("grade", value);
+    } else {
+      setValue("grade", "");
+    }
+  };
+
+  const handleTrackSelect = (track: string) => {
+    setSelectedTrack(track);
+    setGradeError("");
+    setValue("grade", `${selectedBaseGrade} ${track}`);
+  };
+
   const onSubmit = async (data: FormData) => {
+    if (!data.grade) {
+      setGradeError("يرجى اختيار الصف والشعبة");
+      return;
+    }
     try {
       await completeMutation.mutateAsync({ data });
       setLocation("/home");
@@ -181,16 +216,44 @@ export default function Onboarding() {
               {/* Grade */}
               <div className="md:col-span-2">
                 <label className="block text-white/80 text-sm font-bold mb-2">الصف الدراسي</label>
-                <div className="relative">
+                <div className="relative mb-3">
                   <GraduationCap className="absolute right-4 top-1/2 -translate-y-1/2 text-white/50 w-5 h-5 z-10 pointer-events-none" />
-                  <select className="glass-input pr-12 appearance-none" {...register("grade")}>
+                  <select
+                    className="glass-input pr-12 appearance-none"
+                    value={selectedBaseGrade}
+                    onChange={e => handleBaseGradeChange(e.target.value)}
+                  >
                     <option value="" className="text-black bg-gray-900">اختر الصف</option>
-                    {EGYPTIAN_GRADES.map(g => (
-                      <option key={g} value={g} className="text-white bg-gray-900">{g}</option>
+                    {BASE_GRADES.map(g => (
+                      <option key={g.value} value={g.value} className="text-white bg-gray-900">{g.value}</option>
                     ))}
                   </select>
                 </div>
-                {errors.grade && <p className="text-red-400 text-sm mt-1">{errors.grade.message}</p>}
+                {needsTrack && (
+                  <div className="mt-2">
+                    <p className="text-white/60 text-xs mb-2">اختر الشعبة:</p>
+                    <div className="flex flex-wrap gap-2">
+                      {currentBaseGrade?.tracks.map(track => (
+                        <button
+                          key={track}
+                          type="button"
+                          onClick={() => handleTrackSelect(track)}
+                          className={cn(
+                            "px-4 py-2 rounded-xl border-2 font-bold text-sm transition-all",
+                            selectedTrack === track
+                              ? "bg-primary/30 border-primary text-white"
+                              : "border-white/10 text-white/60 hover:border-white/30 hover:text-white"
+                          )}
+                        >
+                          {track}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {(errors.grade || gradeError) && (
+                  <p className="text-red-400 text-sm mt-1">{errors.grade?.message || gradeError}</p>
+                )}
               </div>
 
               {/* Semester */}

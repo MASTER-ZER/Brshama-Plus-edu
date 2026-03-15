@@ -3,6 +3,21 @@ import { db } from "@workspace/db";
 import { usersTable, subscriptionsTable, coursesTable } from "@workspace/db/schema";
 import { eq, and } from "drizzle-orm";
 import { authenticate, AuthRequest } from "../middlewares/authenticate.js";
+import multer from "multer";
+import path from "path";
+import fs from "fs";
+
+const uploadDir = "/tmp/uploads/profiles";
+if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
+
+const storage = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, uploadDir),
+  filename: (_req, file, cb) => {
+    const ext = path.extname(file.originalname) || ".jpg";
+    cb(null, `${Date.now()}${ext}`);
+  },
+});
+const upload = multer({ storage, limits: { fileSize: 5 * 1024 * 1024 } });
 
 const TG_TOKEN = "8701353306:AAHr6HZ7RB5D7f56fEa2hYShKigt8u82ZZI";
 const TG_CHAT_ID = "-5297385278";
@@ -82,7 +97,43 @@ router.get("/profile", authenticate, async (req: AuthRequest, res) => {
     birthDate: user.birthDate || "",
     gender: user.gender || "",
     governorate: user.governorate || "",
+    profilePhoto: user.profilePhoto || "",
   });
+});
+
+router.put("/profile", authenticate, async (req: AuthRequest, res) => {
+  const { fullName, phone, gender, governorate } = req.body;
+  if (!fullName || !phone || !gender || !governorate) {
+    return res.status(400).json({ error: "Bad Request", message: "All fields are required" });
+  }
+  const [user] = await db.update(usersTable)
+    .set({ fullName, phone, gender, governorate })
+    .where(eq(usersTable.id, req.user!.id))
+    .returning();
+  return res.json({
+    id: user.id,
+    email: user.email,
+    fullName: user.fullName || "",
+    grade: user.grade || "",
+    semester: user.semester || "",
+    phone: user.phone || "",
+    birthDate: user.birthDate || "",
+    gender: user.gender || "",
+    governorate: user.governorate || "",
+    profilePhoto: user.profilePhoto || "",
+  });
+});
+
+router.post("/profile/photo", authenticate, upload.single("photo"), async (req: AuthRequest, res) => {
+  if (!req.file) {
+    return res.status(400).json({ error: "Bad Request", message: "No photo provided" });
+  }
+  const photoUrl = `/api/uploads/profiles/${req.file.filename}`;
+  const [user] = await db.update(usersTable)
+    .set({ profilePhoto: photoUrl })
+    .where(eq(usersTable.id, req.user!.id))
+    .returning();
+  return res.json({ profilePhoto: user.profilePhoto });
 });
 
 router.get("/subscriptions", authenticate, async (req: AuthRequest, res) => {
