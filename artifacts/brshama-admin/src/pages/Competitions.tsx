@@ -166,6 +166,8 @@ function CompetitionEditor({ comp, onClose, onSaved }: { comp: Competition; onCl
   const [questions, setQuestions] = useState<CQuestion[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [toggling, setToggling] = useState(false);
+  const [isActive, setIsActive] = useState(comp.isActive);
   const [jsonInput, setJsonInput] = useState("");
   const [parsingError, setParsingError] = useState("");
   const [parsedQuestions, setParsedQuestions] = useState<CQuestion[] | null>(null);
@@ -270,6 +272,16 @@ function CompetitionEditor({ comp, onClose, onSaved }: { comp: Competition; onCl
     setShowJsonParser(false);
   };
 
+  const toggleActive = async () => {
+    setToggling(true);
+    try {
+      const updated = await apiFetch(`/admin/competitions/${comp.id}/toggle`, { method: "PATCH" });
+      setIsActive(updated.isActive);
+      onSaved();
+    } catch { alert("حدث خطأ أثناء تغيير حالة المسابقة"); }
+    setToggling(false);
+  };
+
   const saveInfo = async () => {
     setSaving(true);
     try {
@@ -297,12 +309,39 @@ function CompetitionEditor({ comp, onClose, onSaved }: { comp: Competition; onCl
   return (
     <div className="flex flex-col h-full bg-[#080812]">
       {/* Header */}
-      <div className="flex items-center justify-between p-4 border-b border-white/5">
-        <div>
-          <h3 className="text-white font-black text-base">{comp.title}</h3>
-          <p className="text-white/40 text-xs mt-0.5">{questions.length} سؤال</p>
+      <div className="p-4 border-b border-white/5 space-y-3">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-white font-black text-base">{comp.title}</h3>
+            <p className="text-white/40 text-xs mt-0.5">{questions.length} سؤال</p>
+          </div>
+          <button onClick={onClose} className="text-slate-500 hover:text-white p-1"><X className="w-5 h-5" /></button>
         </div>
-        <button onClick={onClose} className="text-slate-500 hover:text-white p-1"><X className="w-5 h-5" /></button>
+
+        {/* Toggle Button */}
+        <button
+          onClick={toggleActive}
+          disabled={toggling}
+          className={cn(
+            "w-full flex items-center justify-center gap-3 py-3 rounded-2xl font-black text-sm transition-all border-2",
+            isActive
+              ? "bg-red-500/10 border-red-500/30 text-red-400 hover:bg-red-500/20"
+              : "bg-green-500/10 border-green-500/30 text-green-400 hover:bg-green-500/20"
+          )}
+        >
+          {toggling ? (
+            <Loader2 className="w-4 h-4 animate-spin" />
+          ) : isActive ? (
+            <Pause className="w-4 h-4" />
+          ) : (
+            <Play className="w-4 h-4" />
+          )}
+          {toggling ? "جاري التحديث..." : isActive ? "إيقاف المسابقة (نشطة الآن)" : "تفعيل المسابقة (متوقفة الآن)"}
+          <span className={cn(
+            "w-2 h-2 rounded-full shrink-0",
+            isActive ? "bg-green-400 animate-pulse" : "bg-white/20"
+          )} />
+        </button>
       </div>
 
       {/* Tabs */}
