@@ -678,14 +678,14 @@ export default function Content() {
 
   // Create state
   const [addingCourse, setAddingCourse] = useState<string | null>(null);
-  const [newCourse, setNewCourse] = useState({ name: "", price: "0", description: "" });
+  const [newCourse, setNewCourse] = useState({ name: "", price: "0", description: "", thumbnailUrl: "" });
   const [togglingLock, setTogglingLock] = useState<number | null>(null);
   const [addingUnit, setAddingUnit] = useState<number | null>(null);
   const [newUnitName, setNewUnitName] = useState("");
   const [addingLesson, setAddingLesson] = useState<number | null>(null);
   const [newLessonTitle, setNewLessonTitle] = useState("");
   // Edit course state
-  const [editingCourse, setEditingCourse] = useState<{ id: number; name: string; price: string; description: string; gradeId: string } | null>(null);
+  const [editingCourse, setEditingCourse] = useState<{ id: number; name: string; price: string; description: string; gradeId: string; thumbnailUrl: string } | null>(null);
 
   const toggleGrade = async (gradeId: string) => {
     const next = new Set(expandedGrades);
@@ -742,7 +742,7 @@ export default function Content() {
         body: JSON.stringify({ ...newCourse, price: +newCourse.price, grade: gradeId }),
       });
       setAddingCourse(null);
-      setNewCourse({ name: "", price: "0", description: "" });
+      setNewCourse({ name: "", price: "0", description: "", thumbnailUrl: "" });
       await refreshGrade(gradeId);
     } catch { alert("حدث خطأ"); }
   };
@@ -771,7 +771,7 @@ export default function Content() {
     try {
       await apiFetch(`/admin/courses/${editingCourse.id}`, {
         method: "PUT",
-        body: JSON.stringify({ name: editingCourse.name, price: +editingCourse.price, description: editingCourse.description, grade: editingCourse.gradeId }),
+        body: JSON.stringify({ name: editingCourse.name, price: +editingCourse.price, description: editingCourse.description, grade: editingCourse.gradeId, thumbnailUrl: editingCourse.thumbnailUrl }),
       });
       setCourses(prev => ({
         ...prev,
@@ -860,6 +860,7 @@ export default function Content() {
                         <input value={newCourse.name} onChange={e => setNewCourse(c => ({ ...c, name: e.target.value }))} placeholder="اسم المادة" className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white text-xs focus:outline-none focus:border-primary/50" />
                         <input type="number" value={newCourse.price} onChange={e => setNewCourse(c => ({ ...c, price: e.target.value }))} placeholder="السعر" className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white text-xs focus:outline-none focus:border-primary/50" />
                         <input value={newCourse.description} onChange={e => setNewCourse(c => ({ ...c, description: e.target.value }))} placeholder="وصف المادة (اختياري)" className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white text-xs focus:outline-none focus:border-primary/50" />
+                        <input value={newCourse.thumbnailUrl} onChange={e => setNewCourse(c => ({ ...c, thumbnailUrl: e.target.value }))} placeholder="رابط صورة الغلاف (اختياري) — مثال: https://..." className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white text-xs focus:outline-none focus:border-primary/50" />
                         <div className="flex gap-2">
                           <button onClick={() => createCourse(grade.id)} className="flex-1 bg-primary text-white py-1.5 rounded-lg text-xs font-bold">حفظ</button>
                           <button onClick={() => setAddingCourse(null)} className="flex-1 bg-white/5 text-slate-400 py-1.5 rounded-lg text-xs">إلغاء</button>
@@ -907,6 +908,12 @@ export default function Content() {
                                 placeholder="الوصف (اختياري)"
                                 className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white text-xs focus:outline-none focus:border-amber-400/50"
                               />
+                              <input
+                                value={editingCourse.thumbnailUrl}
+                                onChange={e => setEditingCourse(c => c ? { ...c, thumbnailUrl: e.target.value } : c)}
+                                placeholder="رابط صورة الغلاف (اختياري) — مثال: https://..."
+                                className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white text-xs focus:outline-none focus:border-amber-400/50"
+                              />
                             </div>
                           ) : (
                             <div className={`flex items-center gap-1 pr-2 group hover:bg-white/[0.03] ${course.isLocked ? "opacity-70" : ""}`}>
@@ -922,7 +929,7 @@ export default function Content() {
                               </button>
                               <div className="flex items-center gap-0.5 pr-1">
                                 <button
-                                  onClick={e => { e.stopPropagation(); setEditingCourse({ id: course.id, name: course.name, price: String(course.price), description: "", gradeId: grade.id }); }}
+                                  onClick={e => { e.stopPropagation(); setEditingCourse({ id: course.id, name: course.name, price: String(course.price), description: "", gradeId: grade.id, thumbnailUrl: course.thumbnailUrl || "" }); }}
                                   title="تعديل المادة"
                                   className="text-slate-600 hover:text-white p-1 transition-all opacity-0 group-hover:opacity-100"
                                 >

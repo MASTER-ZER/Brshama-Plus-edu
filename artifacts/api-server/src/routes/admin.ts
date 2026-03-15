@@ -10,19 +10,8 @@ import { authenticate, requireAdmin, AuthRequest } from "../middlewares/authenti
 import { hashPassword } from "../lib/auth.js";
 import { TG } from "../lib/telegram.js";
 import multer from "multer";
-import path from "path";
-import fs from "fs";
 
-const uploadDir = "/tmp/uploads";
-if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
-const slideStorage = multer.diskStorage({
-  destination: uploadDir,
-  filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname);
-    cb(null, `slide-${Date.now()}-${Math.random().toString(36).slice(2)}${ext}`);
-  },
-});
-const slideUpload = multer({ storage: slideStorage, limits: { fileSize: 20 * 1024 * 1024 } });
+const slideUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
 
 const router = Router();
 router.use(authenticate, requireAdmin);
@@ -552,10 +541,12 @@ router.get("/lessons/:lessonId/full", async (req, res) => {
   });
 });
 
-// Upload slide image
+// Upload slide image — store as base64 data URL for persistence
 router.post("/slides/upload", slideUpload.single("file"), (req, res) => {
   if (!req.file) return res.status(400).json({ error: "No file uploaded" });
-  return res.json({ url: `/uploads/${req.file.filename}` });
+  const mime = req.file.mimetype || "image/jpeg";
+  const base64 = `data:${mime};base64,${req.file.buffer.toString("base64")}`;
+  return res.json({ url: base64 });
 });
 
 // Update unit name

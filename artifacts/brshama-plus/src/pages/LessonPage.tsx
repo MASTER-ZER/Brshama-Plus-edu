@@ -550,28 +550,50 @@ export default function LessonPage() {
               {lesson.slides && lesson.slides.length > 0 ? (
                 <>
                   <div
-                    className="relative w-full max-w-4xl aspect-[4/3] bg-black/50 rounded-2xl overflow-hidden shadow-2xl border border-white/5"
+                    className="relative w-full max-w-4xl bg-black/50 rounded-2xl overflow-hidden shadow-2xl border border-white/5"
+                    style={{ minHeight: "60vh" }}
                     onContextMenu={e => e.preventDefault()}
-                    style={{ WebkitUserSelect: "none" as "none", userSelect: "none" }}
                   >
                     <WatermarkOverlay />
-                    <img
-                      src={lesson.slides[currentSlide].url}
-                      alt={`سلايد ${currentSlide + 1}`}
-                      className="w-full h-full object-contain pointer-events-none"
-                      draggable={false}
-                    />
+                    {(() => {
+                      const slide = lesson.slides[currentSlide];
+                      const isPdf = slide.type === "pdf" || slide.url?.startsWith("data:application/pdf") || slide.url?.toLowerCase().endsWith(".pdf");
+                      if (isPdf) {
+                        return (
+                          <iframe
+                            src={slide.url}
+                            className="w-full pointer-events-none"
+                            style={{ height: "70vh", border: "none" }}
+                            title={`سلايد ${currentSlide + 1}`}
+                          />
+                        );
+                      }
+                      return (
+                        <img
+                          src={slide.url}
+                          alt={`سلايد ${currentSlide + 1}`}
+                          className="w-full h-full object-contain pointer-events-none"
+                          style={{ minHeight: "50vh" }}
+                          draggable={false}
+                        />
+                      );
+                    })()}
                   </div>
                   <div className="flex gap-2 mt-5 overflow-x-auto pb-2 max-w-4xl w-full">
-                    {lesson.slides.map((s, i) => (
-                      <button
-                        key={i}
-                        onClick={() => setCurrentSlide(i)}
-                        className={cn("shrink-0 w-16 h-12 rounded-lg overflow-hidden border-2 transition-all", i === currentSlide ? "border-primary scale-105" : "border-transparent opacity-60 hover:opacity-100")}
-                      >
-                        <img src={s.url} alt={`${i + 1}`} className="w-full h-full object-cover" />
-                      </button>
-                    ))}
+                    {lesson.slides.map((s, i) => {
+                      const isPdf = s.type === "pdf" || s.url?.startsWith("data:application/pdf") || s.url?.toLowerCase().endsWith(".pdf");
+                      return (
+                        <button
+                          key={i}
+                          onClick={() => setCurrentSlide(i)}
+                          className={cn("shrink-0 w-16 h-12 rounded-lg overflow-hidden border-2 transition-all flex items-center justify-center bg-black/40", i === currentSlide ? "border-primary scale-105" : "border-transparent opacity-60 hover:opacity-100")}
+                        >
+                          {isPdf
+                            ? <span className="text-[10px] text-red-400 font-bold">PDF</span>
+                            : <img src={s.url} alt={`${i + 1}`} className="w-full h-full object-cover" />}
+                        </button>
+                      );
+                    })}
                   </div>
                   <div className="flex items-center gap-6 mt-5">
                     <button onClick={() => setCurrentSlide(p => Math.max(0, p - 1))} disabled={currentSlide === 0} className="w-12 h-12 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center disabled:opacity-30 text-white border border-white/10">
