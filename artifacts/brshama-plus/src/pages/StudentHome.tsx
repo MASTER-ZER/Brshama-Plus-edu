@@ -364,18 +364,27 @@ function SubscriptionsTab({ headers }: { headers: any }) {
           style={{ background: "linear-gradient(135deg, #f59e0b, #ea580c)", boxShadow: "0 0 20px rgba(245,158,11,0.4)" }}>
           <Sparkles className="w-4 h-4" /> استكشف المواد
         </Link>
+        <Link href="/my-orders" className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-amber-400 text-sm font-bold bg-amber-500/10 border border-amber-500/30 hover:bg-amber-500/20 transition-colors">
+          <Clock className="w-4 h-4" /> تتبع طلب قائم
+        </Link>
       </div>
     );
   }
 
   return (
     <div>
-      <div className="mb-6 flex items-center gap-3">
-        <Trophy className="w-6 h-6 text-amber-400" />
-        <div>
-          <h2 className="text-xl font-black text-white">رحلاتي النشطة</h2>
-          <p className="text-white/40 text-xs">{subs.length} مادة مشترك فيها</p>
+      <div className="mb-6 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <Trophy className="w-6 h-6 text-amber-400" />
+          <div>
+            <h2 className="text-xl font-black text-white">رحلاتي النشطة</h2>
+            <p className="text-white/40 text-xs">{subs.length} مادة مشترك فيها</p>
+          </div>
         </div>
+        <Link href="/my-orders" className="flex items-center gap-1.5 text-xs font-bold text-amber-400 bg-amber-500/10 border border-amber-500/30 px-3 py-1.5 rounded-xl hover:bg-amber-500/20 transition-colors">
+          <Clock className="w-3.5 h-3.5" />
+          تتبع الطلبات
+        </Link>
       </div>
       <div className="space-y-4">
         {subs.map((sub: any, idx: number) => (

@@ -19,6 +19,7 @@ import AdminPayments from "@/pages/admin/AdminPayments";
 import AdminUsers from "@/pages/admin/AdminUsers";
 import AdminContent from "@/pages/admin/AdminContent";
 import AdminPaymentMethods from "@/pages/admin/AdminPaymentMethods";
+import OrderTracking from "@/pages/OrderTracking";
 import NotFound from "@/pages/not-found";
 
 const queryClient = new QueryClient();
@@ -33,6 +34,7 @@ function Router() {
       <Route path="/payment/:courseId" component={PaymentFlow} />
       <Route path="/lessons/:id" component={LessonPage} />
       <Route path="/competitions/:id" component={CompetitionPage} />
+      <Route path="/my-orders" component={OrderTracking} />
       
       <Route path="/admin" component={AdminDashboard} />
       <Route path="/admin/payments" component={AdminPayments} />

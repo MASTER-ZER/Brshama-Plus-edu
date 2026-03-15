@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { paymentMethodsTable, paymentRequestsTable, subscriptionsTable, coursesTable, usersTable, couponsTable } from "@workspace/db/schema";
-import { eq, and } from "drizzle-orm";
+import { eq, and, desc } from "drizzle-orm";
 import { authenticate, AuthRequest } from "../middlewares/authenticate.js";
 import { TG } from "../lib/telegram.js";
 import multer from "multer";
@@ -152,6 +152,26 @@ router.post("/confirm", authenticate, upload.single("screenshot"), async (req: A
   }).catch(e => console.error("[TG] paymentScreenshot error:", e));
 
   return res.json({ success: true, message: "Payment confirmation submitted successfully" });
+});
+
+router.get("/my-requests", authenticate, async (req: AuthRequest, res) => {
+  const requests = await db
+    .select({
+      id: paymentRequestsTable.id,
+      status: paymentRequestsTable.status,
+      amount: paymentRequestsTable.amount,
+      createdAt: paymentRequestsTable.createdAt,
+      updatedAt: paymentRequestsTable.updatedAt,
+      courseName: coursesTable.name,
+      courseThumbnail: coursesTable.thumbnailUrl,
+      courseGrade: coursesTable.grade,
+    })
+    .from(paymentRequestsTable)
+    .leftJoin(coursesTable, eq(paymentRequestsTable.courseId, coursesTable.id))
+    .where(eq(paymentRequestsTable.userId, req.user!.id))
+    .orderBy(desc(paymentRequestsTable.createdAt));
+
+  return res.json(requests);
 });
 
 export default router;

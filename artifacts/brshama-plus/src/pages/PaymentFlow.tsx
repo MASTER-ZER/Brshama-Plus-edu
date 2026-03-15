@@ -329,14 +329,21 @@ export default function PaymentFlow() {
                 <h2 className="text-3xl font-black text-white mb-3">
                   {freeEnrollment ? "تم التسجيل مجاناً! 🎉" : "تم إرسال طلبك! 🎉"}
                 </h2>
-                <p className="text-white/60 text-base mb-8 max-w-sm mx-auto leading-relaxed">
+                <p className="text-white/60 text-base mb-6 max-w-sm mx-auto leading-relaxed">
                   {freeEnrollment
                     ? "تم تسجيلك في المادة بنجاح بفضل كود الخصم 100%. يمكنك البدء الآن!"
                     : "جاري مراجعة الدفع من قبل الإدارة. سيتم تفعيل المادة تلقائياً خلال 24 ساعة."}
                 </p>
-                <button onClick={() => setLocation("/home")} className="btn-primary">
-                  العودة للصفحة الرئيسية
-                </button>
+                <div className="flex flex-col gap-3 items-center">
+                  {!freeEnrollment && (
+                    <button onClick={() => setLocation("/my-orders")} className="btn-primary w-full max-w-xs">
+                      تتبع حالة طلبي
+                    </button>
+                  )}
+                  <button onClick={() => setLocation("/home")} className={freeEnrollment ? "btn-primary w-full max-w-xs" : "text-white/40 hover:text-white/70 text-sm transition-colors"}>
+                    العودة للصفحة الرئيسية
+                  </button>
+                </div>
               </motion.div>
             )}
           </AnimatePresence>
