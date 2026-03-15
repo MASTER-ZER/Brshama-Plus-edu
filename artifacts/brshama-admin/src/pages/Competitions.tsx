@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import {
   Plus, Trash2, Check, X, Edit2, Zap, Trophy, ChevronDown,
   ChevronLeft, Play, Pause, Users, Clock, Loader2, BarChart2,
-  Medal, Eye, RefreshCw
+  Medal, Eye, RefreshCw, AlertCircle, FileJson
 } from "lucide-react";
 
 function apiHeaders() {
@@ -166,6 +166,10 @@ function CompetitionEditor({ comp, onClose, onSaved }: { comp: Competition; onCl
   const [questions, setQuestions] = useState<CQuestion[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [jsonInput, setJsonInput] = useState("");
+  const [parsingError, setParsingError] = useState("");
+  const [parsedQuestions, setParsedQuestions] = useState<CQuestion[] | null>(null);
+  const [showJsonParser, setShowJsonParser] = useState(false);
 
   useEffect(() => {
     apiFetch(`/admin/competitions/${comp.id}/full`).then(d => {
@@ -177,6 +181,44 @@ function CompetitionEditor({ comp, onClose, onSaved }: { comp: Competition; onCl
   const addQuestion = () => setQuestions(q => [...q, {
     text: "", options: ["", "", "", ""], correctIndex: 0, difficulty: "medium", hint: ""
   }]);
+
+  const parseAIJSON = () => {
+    setParsingError("");
+    setParsedQuestions(null);
+    if (!jsonInput.trim()) { setParsingError("الرجاء لصق JSON أولاً"); return; }
+    try {
+      let data = JSON.parse(jsonInput);
+      if (!Array.isArray(data)) data = [data];
+      const parsed: CQuestion[] = data.map((item: any) => {
+        if (!item.question || !item.options || !item.answer)
+          throw new Error("كل سؤال يجب أن يحتوي على: question, options, answer");
+        if (!Array.isArray(item.options) || item.options.length < 2)
+          throw new Error("كل سؤال يجب أن يحتوي على خياراتين على الأقل");
+        const correctIndex = item.options.indexOf(item.answer);
+        if (correctIndex === -1)
+          throw new Error(`الإجابة الصحيحة "${item.answer}" غير موجودة في الخيارات`);
+        return {
+          text: item.question,
+          options: item.options,
+          correctIndex,
+          hint: item.hint || "",
+          difficulty: (item.difficulty === "easy" || item.difficulty === "hard") ? item.difficulty : "medium" as const,
+        };
+      });
+      if (parsed.length === 0) throw new Error("لم يتم العثور على أسئلة");
+      setParsedQuestions(parsed);
+    } catch (e) {
+      setParsingError(`خطأ: ${(e as Error).message}`);
+    }
+  };
+
+  const applyParsedQuestions = () => {
+    if (!parsedQuestions) return;
+    setQuestions(q => [...q, ...parsedQuestions]);
+    setJsonInput("");
+    setParsedQuestions(null);
+    setShowJsonParser(false);
+  };
 
   const saveInfo = async () => {
     setSaving(true);
@@ -251,6 +293,101 @@ function CompetitionEditor({ comp, onClose, onSaved }: { comp: Competition; onCl
           <div className="flex justify-center py-12"><Loader2 className="w-7 h-7 animate-spin text-primary" /></div>
         ) : (
           <>
+            {/* ── JSON AI Parser ── */}
+            <div className="border-2 border-purple-500/30 rounded-2xl bg-purple-500/5 overflow-hidden">
+              <button
+                onClick={() => { setShowJsonParser(s => !s); setParsingError(""); setParsedQuestions(null); }}
+                className="w-full flex items-center justify-between px-4 py-3 hover:bg-purple-500/10 transition-colors"
+              >
+                <div className="flex items-center gap-2">
+                  <Zap className="w-4 h-4 text-purple-400" />
+                  <span className="text-white font-bold text-sm">محرك الأسئلة الذكي (AI JSON)</span>
+                </div>
+                <span className="text-purple-400 text-xs font-bold">{showJsonParser ? "▲ إخفاء" : "▼ فتح"}</span>
+              </button>
+
+              {showJsonParser && (
+                <div className="px-4 pb-4 space-y-3 border-t border-purple-500/20 pt-4">
+                  <p className="text-slate-400 text-xs">
+                    الصق JSON من ChatGPT أو Gemini بالصيغة:{" "}
+                    <code className="text-purple-300 bg-black/40 px-1.5 py-0.5 rounded text-[11px]">
+                      {"[{question, options[], answer, hint?, difficulty?}]"}
+                    </code>
+                  </p>
+
+                  <textarea
+                    value={jsonInput}
+                    onChange={e => setJsonInput(e.target.value)}
+                    placeholder={`[{"question": "ما عاصمة مصر؟", "options": ["القاهرة", "الجيزة", "الإسكندرية"], "answer": "القاهرة", "hint": "عاصمة الحضارة", "difficulty": "easy"}]`}
+                    className="w-full bg-black/40 border border-white/10 rounded-xl p-3 text-white placeholder:text-slate-600 focus:outline-none focus:border-purple-400/50 text-xs font-mono resize-none h-28"
+                    dir="ltr"
+                  />
+
+                  {parsingError && (
+                    <div className="bg-red-500/10 border border-red-500/20 rounded-lg p-3 text-red-400 text-xs flex items-start gap-2">
+                      <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                      {parsingError}
+                    </div>
+                  )}
+
+                  <div className="flex gap-2">
+                    <button
+                      onClick={parseAIJSON}
+                      className="flex-1 bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 font-bold py-2 rounded-xl transition-all flex items-center justify-center gap-2 text-sm"
+                    >
+                      <Zap className="w-3.5 h-3.5" /> تحليل JSON
+                    </button>
+                    {parsedQuestions && (
+                      <button
+                        onClick={applyParsedQuestions}
+                        className="flex-1 bg-green-600/20 hover:bg-green-600/30 text-green-300 font-bold py-2 rounded-xl transition-all flex items-center justify-center gap-2 text-sm"
+                      >
+                        <Check className="w-3.5 h-3.5" /> إضافة {parsedQuestions.length} سؤال
+                      </button>
+                    )}
+                  </div>
+
+                  {parsedQuestions && (
+                    <div className="p-3 bg-black/40 border border-green-500/20 rounded-xl max-h-60 overflow-y-auto">
+                      <p className="text-green-400 text-xs font-bold mb-2">✓ معاينة — {parsedQuestions.length} سؤال جاهز:</p>
+                      <div className="space-y-2">
+                        {parsedQuestions.map((q, i) => (
+                          <div key={i} className="bg-black/60 rounded-lg p-2.5 border border-green-500/10">
+                            <p className="text-white text-xs font-bold mb-1.5">{i + 1}. {q.text}</p>
+                            <div className="grid grid-cols-2 gap-1">
+                              {q.options.map((opt, oi) => (
+                                <div
+                                  key={oi}
+                                  className={cn(
+                                    "text-[10px] px-2 py-1 rounded",
+                                    oi === q.correctIndex
+                                      ? "bg-green-500/20 text-green-300 border border-green-500/30"
+                                      : "bg-white/5 text-slate-400"
+                                  )}
+                                >
+                                  {oi === q.correctIndex ? "✓ " : ""}{opt}
+                                </div>
+                              ))}
+                            </div>
+                            {q.hint && <p className="text-amber-400/60 text-[10px] mt-1.5">💡 {q.hint}</p>}
+                            <span className={cn(
+                              "inline-block mt-1 text-[9px] px-1.5 py-0.5 rounded font-bold",
+                              q.difficulty === "easy" ? "bg-green-500/20 text-green-400" :
+                              q.difficulty === "hard" ? "bg-red-500/20 text-red-400" :
+                              "bg-yellow-500/20 text-yellow-400"
+                            )}>
+                              {q.difficulty === "easy" ? "سهل" : q.difficulty === "hard" ? "صعب" : "متوسط"}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* ── Questions List ── */}
             {questions.map((q, i) => (
               <QuestionEditor
                 key={i} q={q} idx={i}
@@ -259,7 +396,7 @@ function CompetitionEditor({ comp, onClose, onSaved }: { comp: Competition; onCl
               />
             ))}
             <button onClick={addQuestion} className="w-full flex items-center justify-center gap-2 py-3 border-2 border-dashed border-white/10 rounded-2xl text-white/40 hover:text-white hover:border-primary/30 transition-all text-sm font-bold">
-              <Plus className="w-4 h-4" /> إضافة سؤال
+              <Plus className="w-4 h-4" /> إضافة سؤال يدوياً
             </button>
           </>
         )}
