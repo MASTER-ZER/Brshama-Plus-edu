@@ -1,14 +1,14 @@
 import path from "path";
 import { fileURLToPath } from "url";
 import { build as esbuild } from "esbuild";
-import { rm, readFile } from "fs/promises";
+import { rm, readFile, cp } from "fs/promises";
+import { execSync } from "child_process";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// server deps to bundle to reduce openat(2) syscalls
-// which helps cold start times without risking some
-// packages that are not bundle compatible
+const workspaceRoot = path.resolve(__dirname, "../..");
+
 const allowlist = [
   "@google/generative-ai",
   "axios",
@@ -41,6 +41,33 @@ async function buildAll() {
   const distDir = path.resolve(__dirname, "dist");
   await rm(distDir, { recursive: true, force: true });
 
+  // ── Build Admin Frontend ──────────────────────────────────────────────────
+  console.log("building admin frontend...");
+  execSync("pnpm --filter @workspace/brshama-admin build", {
+    cwd: workspaceRoot,
+    stdio: "inherit",
+    env: {
+      ...process.env,
+      BASE_PATH: "/admin/",
+      PORT: "9999",
+      NODE_ENV: "production",
+    },
+  });
+
+  // ── Build Student Frontend ────────────────────────────────────────────────
+  console.log("building student frontend...");
+  execSync("pnpm --filter @workspace/brshama-plus build", {
+    cwd: workspaceRoot,
+    stdio: "inherit",
+    env: {
+      ...process.env,
+      BASE_PATH: "/",
+      PORT: "9999",
+      NODE_ENV: "production",
+    },
+  });
+
+  // ── Build API Server ──────────────────────────────────────────────────────
   console.log("building server...");
   const pkgPath = path.resolve(__dirname, "package.json");
   const pkg = JSON.parse(await readFile(pkgPath, "utf-8"));
@@ -67,6 +94,19 @@ async function buildAll() {
     external: externals,
     logLevel: "info",
   });
+
+  // ── Copy Frontend Assets to dist ─────────────────────────────────────────
+  console.log("copying frontend assets...");
+
+  const adminSrc = path.resolve(workspaceRoot, "artifacts/brshama-admin/dist/public");
+  const adminDest = path.resolve(distDir, "public/admin");
+  await cp(adminSrc, adminDest, { recursive: true });
+
+  const studentSrc = path.resolve(workspaceRoot, "artifacts/brshama-plus/dist/public");
+  const studentDest = path.resolve(distDir, "public/student");
+  await cp(studentSrc, studentDest, { recursive: true });
+
+  console.log("build complete ✓");
 }
 
 buildAll().catch((err) => {
