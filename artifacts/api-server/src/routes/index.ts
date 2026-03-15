@@ -9,10 +9,12 @@ import paymentsRouter from "./payments.js";
 import adminRouter from "./admin.js";
 import youtubeRouter from "./youtube.js";
 import competitionsRouter from "./competitions.js";
+import setupRouter from "./setup.js";
 
 const router: IRouter = Router();
 
 router.use(healthRouter);
+router.use(setupRouter);
 router.use("/auth", authRouter);
 router.use("/student", studentRouter);
 router.use("/courses", coursesRouter);
