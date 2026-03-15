@@ -8,6 +8,7 @@ import {
 import { eq, and, sql, gte, count, ne } from "drizzle-orm";
 import { authenticate, requireAdmin, AuthRequest } from "../middlewares/authenticate.js";
 import { hashPassword } from "../lib/auth.js";
+import { TG } from "../lib/telegram.js";
 import multer from "multer";
 import path from "path";
 import fs from "fs";
@@ -174,22 +175,41 @@ router.post("/payments/:paymentId/approve", async (req, res) => {
     .where(and(eq(subscriptionsTable.userId, payment.userId), eq(subscriptionsTable.courseId, payment.courseId)));
 
   if (!existingSub) {
-    await db.insert(subscriptionsTable).values({
-      userId: payment.userId,
-      courseId: payment.courseId,
-      isActive: true,
-    });
+    await db.insert(subscriptionsTable).values({ userId: payment.userId, courseId: payment.courseId, isActive: true });
   } else {
     await db.update(subscriptionsTable).set({ isActive: true })
       .where(and(eq(subscriptionsTable.userId, payment.userId), eq(subscriptionsTable.courseId, payment.courseId)));
   }
 
+  // Telegram notification (non-blocking)
+  const [student] = await db.select({ fullName: usersTable.fullName, email: usersTable.email }).from(usersTable).where(eq(usersTable.id, payment.userId));
+  const [course] = await db.select({ name: coursesTable.name }).from(coursesTable).where(eq(coursesTable.id, payment.courseId));
+  TG.paymentApproved({
+    studentName: student?.fullName || student?.email || "غير معروف",
+    courseName: course?.name || "غير محدد",
+    amount: parseFloat(payment.amount),
+  }).catch(() => {});
+
   return res.json({ success: true, message: "Payment approved and subscription activated" });
 });
 
 router.post("/payments/:paymentId/reject", async (req, res) => {
+  const paymentId = parseInt(req.params.paymentId);
+  const [payment] = await db.select().from(paymentRequestsTable).where(eq(paymentRequestsTable.id, paymentId));
+
   await db.update(paymentRequestsTable).set({ status: "rejected", updatedAt: new Date() })
-    .where(eq(paymentRequestsTable.id, parseInt(req.params.paymentId)));
+    .where(eq(paymentRequestsTable.id, paymentId));
+
+  // Telegram notification (non-blocking)
+  if (payment) {
+    const [student] = await db.select({ fullName: usersTable.fullName, email: usersTable.email }).from(usersTable).where(eq(usersTable.id, payment.userId));
+    const [course] = await db.select({ name: coursesTable.name }).from(coursesTable).where(eq(coursesTable.id, payment.courseId));
+    TG.paymentRejected({
+      studentName: student?.fullName || student?.email || "غير معروف",
+      courseName: course?.name || "غير محدد",
+    }).catch(() => {});
+  }
+
   return res.json({ success: true, message: "Payment rejected" });
 });
 

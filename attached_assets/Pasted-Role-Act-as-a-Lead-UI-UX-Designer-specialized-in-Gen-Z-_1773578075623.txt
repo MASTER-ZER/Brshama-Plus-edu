@@ -1,0 +1,26 @@
+Role: Act as a Lead UI/UX Designer specialized in Gen-Z / Alpha Generation aesthetics and Gamified Educational Platforms. Build a high-energy, vibrant, and interactive interface for "Brshama Plus."
+​1. The "Active Tech" Aesthetic (The Vibe)
+​Concept: Combine Liquid Glass with Neon Cyberpunk accents. It should feel like a mix between a premium app and a high-end gaming dashboard.
+​Background: Dynamic Mesh Gradients that change colors slowly (Electric Blue, Vivid Purple, Neon Mint). Add a subtle "Starry Night" or "Circuit Board" overlay with 5% opacity for depth.
+​Glass Style: Softened Glassmorphism with Rounded Corners (24px+) to make it feel friendly and modern, not sharp.
+​2. Gamified Subject Explorer (The 3D Adventure)
+​Subject Cards: Instead of static cards, create "Power-Up" Cards.
+​The 3D Carousel: A fast, snappy 3D carousel where subjects float. When a student hovers/focuses:
+​The card emits a Neon Glow of its subject color (e.g., Biology = Green Glow, Physics = Blue Glow).
+​A small Floating Icon (3D element like a floating atom or book) pops out slightly above the card.
+​Progress Badges: Each card shows a small "Level Bar" or "Progress Ring" indicating how much of the month's content is completed.
+​3. The "Challenge" Quiz UI (Not just an Exam)
+​The Hint System (Dynamic Island Style): The 3 hints should look like "Life Hearts" or "Energy Orbs" in a gaming HUD at the top. When used, they "shatter" with a cool animation.
+​Option Interaction:
+​Selection: High-pitched "click" sound vibe (visual only).
+​Correct Answer: The card turns into a Golden Radiant Glass with a "Level Up" confetti animation.
+​Wrong Answer: A subtle "Glitch Effect" on the card and it turns into a Deep Red Glass with a vibrating shake.
+​Explainer Panel: A "Coach Bubble" style slide-up that feels like a character is talking to them, using a friendly, encouraging Egyptian tone.
+​4. The Student Hub (The Dashboard)
+​Folder Navigation: Use Large, Colorful Folders with glass textures. Icons should be "Emoji-style" or "3D Flat" to appeal to younger kids while staying "cool" for high schoolers.
+​Focus Mode 2.0: When the video plays, everything disappears except the video and a Floating Note-taking sidebar that looks like a transparent glass sheet.
+​5. Social & Motivation Elements
+​Streak Counter: A glowing "Fire" icon next to the student's name showing how many days they've studied in a row.
+​Avatar Frame: A glass circular frame for the student's Google photo that glows based on their current "Rank" (e.g., Bronze, Gold, Diamond).
+​6. Anti-Piracy (The Cool Watermark)
+​Instead of a boring text, make the watermark a Floating Hologram of their ID that drifts across the screen like a drone, making it part of the "Tech" theme while still protecting the content.

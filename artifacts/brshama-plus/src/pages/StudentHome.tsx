@@ -452,16 +452,21 @@ function ProfileTab({ user, headers, setUser }: { user: any; headers: any; setUs
       const token = localStorage.getItem("auth_token");
       const res = await fetch("/api/student/profile/photo", {
         method: "POST",
-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
         body: formData,
       });
-      const data = await res.json();
+      let data: { profilePhoto?: string; message?: string; error?: string } = {};
+      try { data = await res.json(); } catch { /* not JSON */ }
       if (res.ok && data.profilePhoto) {
         setProfilePhoto(data.profilePhoto);
         setUser({ ...user, profilePhoto: data.profilePhoto });
+      } else {
+        const msg = data.message || data.error || `خطأ ${res.status}`;
+        alert(`فشل رفع الصورة: ${msg}`);
       }
-    } catch {
-      alert("فشل رفع الصورة");
+    } catch (err) {
+      console.error("Photo upload error:", err);
+      alert("فشل رفع الصورة: تعذّر الاتصال بالخادم");
     } finally {
       setPhotoUploading(false);
     }

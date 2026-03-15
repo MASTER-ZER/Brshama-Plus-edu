@@ -8,6 +8,7 @@ import {
 } from "@workspace/db/schema";
 import { eq, desc, asc, and } from "drizzle-orm";
 import { authenticate, AuthRequest } from "../middlewares/authenticate.js";
+import { TG } from "../lib/telegram.js";
 
 const router = Router();
 
@@ -238,6 +239,17 @@ router.post("/competitions/:id/submit", authenticate, async (req: AuthRequest, r
     .where(eq(competitionSubmissionsTable.competitionId, id))
     .orderBy(desc(competitionSubmissionsTable.score), asc(competitionSubmissionsTable.timeTakenSeconds));
   const rank = allSubs.findIndex(s => s.userId === userId) + 1;
+
+  // Telegram notification (non-blocking)
+  const [student] = await db.select({ fullName: usersTable.fullName, email: usersTable.email })
+    .from(usersTable).where(eq(usersTable.id, userId));
+  TG.competitionSubmitted({
+    studentName: student?.fullName || student?.email || "غير معروف",
+    competitionTitle: comp.title,
+    score: Math.round(score),
+    rank,
+    totalParticipants: allSubs.length,
+  }).catch(() => {});
 
   return res.json({ ...submission, rank, totalParticipants: allSubs.length });
 });
