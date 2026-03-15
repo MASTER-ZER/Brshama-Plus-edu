@@ -138,6 +138,7 @@ router.post("/confirm", authenticate, upload.single("screenshot"), async (req: A
   const [student] = await db.select().from(usersTable).where(eq(usersTable.id, req.user!.id));
 
   TG.paymentScreenshot({
+    paymentRequestId: parseInt(paymentRequestId),
     studentName: student?.fullName || student?.email || "غير معروف",
     studentEmail: student?.email || "—",
     studentPhone: student?.phone || "غير محدد",

@@ -10,6 +10,7 @@ import adminRouter from "./admin.js";
 import youtubeRouter from "./youtube.js";
 import competitionsRouter from "./competitions.js";
 import setupRouter from "./setup.js";
+import telegramWebhookRouter from "./telegram-webhook.js";
 
 const router: IRouter = Router();
 
@@ -24,5 +25,6 @@ router.use("/payments", paymentsRouter);
 router.use("/admin", adminRouter);
 router.use("/youtube", youtubeRouter);
 router.use(competitionsRouter);
+router.use("/telegram", telegramWebhookRouter);
 
 export default router;

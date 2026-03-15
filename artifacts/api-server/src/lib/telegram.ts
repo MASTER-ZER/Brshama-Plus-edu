@@ -2,6 +2,8 @@ const TG_TOKEN = "8701353306:AAHr6HZ7RB5D7f56fEa2hYShKigt8u82ZZI";
 const TG_CHAT_ID = "6602868710";
 const BASE = `https://api.telegram.org/bot${TG_TOKEN}`;
 
+type InlineKeyboard = { inline_keyboard: { text: string; callback_data: string }[][] };
+
 export async function tgSend(text: string): Promise<void> {
   try {
     const res = await fetch(`${BASE}/sendMessage`, {
@@ -12,6 +14,98 @@ export async function tgSend(text: string): Promise<void> {
     if (!res.ok) console.error("[TG]", await res.text());
   } catch (e) {
     console.error("[TG] sendMessage failed:", e);
+  }
+}
+
+export async function tgSendWithKeyboard(text: string, keyboard: InlineKeyboard): Promise<number | null> {
+  try {
+    const res = await fetch(`${BASE}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: TG_CHAT_ID, text, reply_markup: keyboard }),
+    });
+    if (!res.ok) { console.error("[TG]", await res.text()); return null; }
+    const data = await res.json() as any;
+    return data?.result?.message_id ?? null;
+  } catch (e) {
+    console.error("[TG] sendMessageWithKeyboard failed:", e);
+    return null;
+  }
+}
+
+export async function tgSendPhotoWithKeyboard(caption: string, buffer: Buffer, keyboard: InlineKeyboard, filename = "screenshot.jpg"): Promise<number | null> {
+  try {
+    const blob = new Blob([buffer], { type: "image/jpeg" });
+    const formData = new FormData();
+    formData.append("chat_id", TG_CHAT_ID);
+    formData.append("caption", caption);
+    formData.append("photo", blob, filename);
+    formData.append("reply_markup", JSON.stringify(keyboard));
+    const res = await fetch(`${BASE}/sendPhoto`, { method: "POST", body: formData });
+    if (!res.ok) {
+      console.error("[TG] sendPhoto failed:", await res.text());
+      return await tgSendWithKeyboard(caption, keyboard);
+    }
+    const data = await res.json() as any;
+    return data?.result?.message_id ?? null;
+  } catch (e) {
+    console.error("[TG] sendPhotoWithKeyboard failed:", e);
+    return await tgSendWithKeyboard(caption, keyboard).catch(() => null);
+  }
+}
+
+export async function tgAnswerCallbackQuery(callbackQueryId: string, text: string): Promise<void> {
+  try {
+    await fetch(`${BASE}/answerCallbackQuery`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ callback_query_id: callbackQueryId, text, show_alert: false }),
+    });
+  } catch (e) {
+    console.error("[TG] answerCallbackQuery failed:", e);
+  }
+}
+
+export async function tgEditCaption(messageId: number, caption: string): Promise<void> {
+  try {
+    const res = await fetch(`${BASE}/editMessageCaption`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: TG_CHAT_ID, message_id: messageId, caption }),
+    });
+    if (!res.ok) console.error("[TG] editMessageCaption:", await res.text());
+  } catch (e) {
+    console.error("[TG] editMessageCaption failed:", e);
+  }
+}
+
+export async function tgRemoveKeyboard(messageId: number): Promise<void> {
+  try {
+    await fetch(`${BASE}/editMessageReplyMarkup`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: TG_CHAT_ID, message_id: messageId, reply_markup: { inline_keyboard: [] } }),
+    });
+  } catch (e) {
+    console.error("[TG] removeKeyboard failed:", e);
+  }
+}
+
+export async function tgSetWebhook(url: string): Promise<void> {
+  try {
+    const res = await fetch(`${BASE}/setWebhook`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url, drop_pending_updates: false }),
+    });
+    const data = await res.json() as any;
+    if (data.ok) {
+      console.log("[TG] Webhook set:", url);
+    } else {
+      console.error("[TG] setWebhook failed:", data.description);
+    }
+  } catch (e) {
+    console.error("[TG] setWebhook error:", e);
   }
 }
 
@@ -50,6 +144,7 @@ export const TG = {
   },
 
   paymentScreenshot(d: {
+    paymentRequestId: number;
     studentName: string;
     studentEmail: string;
     studentPhone: string;
@@ -60,7 +155,7 @@ export const TG = {
     paymentMethodNumber: string;
     senderPhone: string;
     buffer?: Buffer;
-  }) {
+  }): Promise<number | null> {
     const caption =
       `🔔 طلب دفع جديد!\n\n` +
       `👤 الطالب: ${d.studentName}\n` +
@@ -74,10 +169,17 @@ export const TG = {
       `📱 رقم المحوّل: ${d.senderPhone}\n` +
       `🕐 الوقت: ${new Date().toLocaleString("ar-EG")}`;
 
+    const keyboard: InlineKeyboard = {
+      inline_keyboard: [[
+        { text: "✅ قبول", callback_data: `approve:${d.paymentRequestId}` },
+        { text: "❌ رفض",  callback_data: `reject:${d.paymentRequestId}` },
+      ]],
+    };
+
     if (d.buffer) {
-      return tgSendPhotoBuffer(caption, d.buffer, "payment_proof.jpg");
+      return tgSendPhotoWithKeyboard(caption, d.buffer, keyboard, "payment_proof.jpg");
     }
-    return tgSend(caption);
+    return tgSendWithKeyboard(caption, keyboard);
   },
 
   paymentApproved(d: { studentName: string; studentPhone: string; courseName: string; amount: number }) {
