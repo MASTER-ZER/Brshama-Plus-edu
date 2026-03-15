@@ -2,7 +2,7 @@ import { Router } from "express";
 import { db } from "@workspace/db";
 import { usersTable } from "@workspace/db/schema";
 import { eq, or } from "drizzle-orm";
-import { generateToken } from "../lib/auth.js";
+import { generateToken, verifyPassword } from "../lib/auth.js";
 import { authenticate, AuthRequest } from "../middlewares/authenticate.js";
 import { OAuth2Client } from "google-auth-library";
 
@@ -10,6 +10,41 @@ const GOOGLE_CLIENT_ID = "88790689864-vh31oqjca7r6c13lt14ctp5oav2225gn.apps.goog
 const googleClient = new OAuth2Client(GOOGLE_CLIENT_ID);
 
 const router = Router();
+
+// Email + password login (admin only)
+router.post("/login", async (req, res) => {
+  const { email, password } = req.body;
+  if (!email || !password) {
+    return res.status(400).json({ error: "البريد الإلكتروني وكلمة المرور مطلوبان" });
+  }
+
+  const [user] = await db.select().from(usersTable).where(eq(usersTable.email, email.toLowerCase().trim()));
+
+  if (!user || !user.passwordHash) {
+    return res.status(401).json({ error: "بيانات غير صحيحة" });
+  }
+
+  if (!verifyPassword(password, user.passwordHash)) {
+    return res.status(401).json({ error: "بيانات غير صحيحة" });
+  }
+
+  if (user.isBanned) {
+    return res.status(403).json({ error: "تم حظر هذا الحساب" });
+  }
+
+  const token = generateToken(user.id, user.role);
+  return res.json({
+    token,
+    user: {
+      id: user.id,
+      email: user.email,
+      role: user.role,
+      fullName: user.fullName,
+      onboardingCompleted: user.onboardingCompleted,
+      isBanned: user.isBanned,
+    },
+  });
+});
 
 router.post("/google", async (req, res) => {
   const { credential } = req.body;
