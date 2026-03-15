@@ -508,12 +508,28 @@ function CompetitionsTab() {
 /* ═══════════════════════════════════════════════════════════
    PROFILE TAB
 ═══════════════════════════════════════════════════════════ */
+type MyStats = {
+  totalXP: number; level: number; xpInLevel: number; xpPerLevel: number;
+  totalQuizzes: number; passingQuizzes: number; starsEarned: number;
+  streak: number; activeSubscriptions: number;
+};
+
 function ProfileTab({ user, headers, setUser }: { user: any; headers: any; setUser: any }) {
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [photoUploading, setPhotoUploading] = useState(false);
   const [profilePhoto, setProfilePhoto] = useState<string | null>(user?.profilePhoto || null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [myStats, setMyStats] = useState<MyStats | null>(null);
+
+  useEffect(() => {
+    const token = localStorage.getItem("auth_token");
+    fetch("/api/student/my-stats", { headers: token ? { Authorization: `Bearer ${token}` } : {} })
+      .then(r => r.json())
+      .then(setMyStats)
+      .catch(() => {});
+  }, []);
 
   const [form, setForm] = useState({
     fullName: user?.fullName || "",
@@ -565,9 +581,9 @@ function ProfileTab({ user, headers, setUser }: { user: any; headers: any; setUs
     finally { setSaving(false); }
   };
 
-  const levelXP = 120;
-  const maxXP = 500;
-  const level = 1;
+  const level    = myStats?.level    ?? 1;
+  const levelXP  = myStats?.xpInLevel  ?? 0;
+  const maxXP    = myStats?.xpPerLevel  ?? 200;
 
   return (
     <div className="max-w-xl mx-auto space-y-5">
@@ -627,7 +643,7 @@ function ProfileTab({ user, headers, setUser }: { user: any; headers: any; setUs
 
           {/* XP Bar */}
           <div className="mb-2 flex items-center justify-between text-xs">
-            <span className="text-white/50 flex items-center gap-1.5"><Zap className="w-3 h-3 text-amber-400" /> المستوى {level}</span>
+            <span className="text-white/50 flex items-center gap-1.5"><Zap className="w-3 h-3 text-amber-400" /> المستوى {level} · {myStats?.totalXP ?? 0} XP إجمالي</span>
             <span className="text-amber-400 font-black">{levelXP} / {maxXP} XP</span>
           </div>
           <div className="h-3 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.07)" }}>
@@ -645,25 +661,25 @@ function ProfileTab({ user, headers, setUser }: { user: any; headers: any; setUs
         </div>
       </div>
 
-      {/* ── Stats Row ── */}
+      {/* ── Stats Row — real data ── */}
       <div className="grid grid-cols-3 gap-3">
         {[
-          { icon: "🔥", value: "3",  label: "أيام متواصلة", grad: "from-orange-600/20 to-red-600/15",   border: "border-orange-500/25", glow: "#f97316" },
-          { icon: "⭐", value: "0",  label: "نجمة مكتسبة", grad: "from-amber-500/20 to-yellow-500/15",   border: "border-amber-500/25",  glow: "#fbbf24" },
-          { icon: "🏆", value: "0",  label: "امتحان ناجح", grad: "from-green-600/20 to-emerald-600/15", border: "border-green-500/25",   glow: "#22c55e" },
+          { icon: "🔥", value: myStats?.streak       ?? "…", label: "أيام متواصلة", grad: "from-orange-600/20 to-red-600/15",   border: "border-orange-500/25" },
+          { icon: "⭐", value: myStats?.starsEarned  ?? "…", label: "نجمة مكتسبة",  grad: "from-amber-500/20 to-yellow-500/15",  border: "border-amber-500/25" },
+          { icon: "🏆", value: myStats?.passingQuizzes ?? "…", label: "امتحان ناجح", grad: "from-green-600/20 to-emerald-600/15", border: "border-green-500/25" },
         ].map((stat, i) => (
           <motion.div key={i} initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
             transition={{ delay: i * 0.1 + 0.2, type: "spring", bounce: 0.4 }}
             className={`rounded-2xl bg-gradient-to-br ${stat.grad} border ${stat.border} p-4 text-center`}
           >
             <div className="text-2xl mb-1">{stat.icon}</div>
-            <div className="text-xl font-black text-white">{stat.value}</div>
+            <div className="text-xl font-black text-white">{String(stat.value)}</div>
             <div className="text-[10px] text-white/40 mt-0.5">{stat.label}</div>
           </motion.div>
         ))}
       </div>
 
-      {/* ── Achievements ── */}
+      {/* ── Achievements — unlocked by real data ── */}
       <div className="rounded-3xl overflow-hidden" style={{ border: "1px solid rgba(255,255,255,0.07)", background: "rgba(255,255,255,0.02)" }}>
         <div className="p-4 border-b border-white/5 flex items-center gap-2">
           <Star className="w-4 h-4 text-amber-400" />
@@ -671,15 +687,19 @@ function ProfileTab({ user, headers, setUser }: { user: any; headers: any; setUs
         </div>
         <div className="p-4 grid grid-cols-4 gap-3">
           {[
-            { emoji: "🚀", label: "بداية",  locked: false },
-            { emoji: "📚", label: "قارئ",   locked: true },
-            { emoji: "⚡", label: "سريع",   locked: true },
-            { emoji: "💎", label: "متميز",  locked: true },
+            { emoji: "🚀", label: "بداية",  locked: false,                                            tip: "مبروك! انضممت للمنصة" },
+            { emoji: "📚", label: "قارئ",   locked: (myStats?.totalQuizzes   ?? 0) < 5,               tip: `${myStats?.totalQuizzes ?? 0}/5 اختبارات` },
+            { emoji: "⚡", label: "سريع",   locked: (myStats?.streak         ?? 0) < 3,               tip: `${myStats?.streak ?? 0}/3 أيام متواصلة` },
+            { emoji: "💎", label: "متميز",  locked: (myStats?.passingQuizzes ?? 0) < 10,              tip: `${myStats?.passingQuizzes ?? 0}/10 ناجح` },
           ].map((ach, i) => (
-            <div key={i} className={cn("flex flex-col items-center gap-1 p-3 rounded-2xl text-center transition-all", ach.locked ? "opacity-35" : "border border-amber-500/30")}
-              style={!ach.locked ? { background: "rgba(251,191,36,0.12)", boxShadow: "0 0 12px rgba(251,191,36,0.2)" } : {}}>
+            <div key={i}
+              className={cn("flex flex-col items-center gap-1 p-3 rounded-2xl text-center transition-all", ach.locked ? "opacity-35" : "border border-amber-500/30")}
+              style={!ach.locked ? { background: "rgba(251,191,36,0.12)", boxShadow: "0 0 12px rgba(251,191,36,0.2)" } : {}}
+              title={ach.tip}
+            >
               <div className={cn("text-2xl", ach.locked ? "grayscale" : "")}>{ach.emoji}</div>
               <span className="text-[10px] text-white/50 font-black">{ach.label}</span>
+              {!ach.locked && <span className="text-[9px] text-amber-400 font-bold">✓ مكتسب</span>}
             </div>
           ))}
         </div>

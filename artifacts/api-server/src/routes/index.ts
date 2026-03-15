@@ -11,8 +11,27 @@ import youtubeRouter from "./youtube.js";
 import competitionsRouter from "./competitions.js";
 import setupRouter from "./setup.js";
 import telegramWebhookRouter from "./telegram-webhook.js";
+import { db } from "@workspace/db";
+import { usersTable, coursesTable, competitionsTable } from "@workspace/db/schema";
+import { count, eq } from "drizzle-orm";
 
 const router: IRouter = Router();
+
+// ── Public platform stats (no auth) ──────────────────────────────────────────
+router.get("/stats", async (_req, res) => {
+  try {
+    const [students] = await db.select({ count: count() }).from(usersTable).where(eq(usersTable.role, "student"));
+    const [courses]  = await db.select({ count: count() }).from(coursesTable);
+    const [comps]    = await db.select({ count: count() }).from(competitionsTable);
+    return res.json({
+      students: students.count,
+      courses:  courses.count,
+      competitions: comps.count,
+    });
+  } catch {
+    return res.json({ students: 0, courses: 0, competitions: 0 });
+  }
+});
 
 router.use(healthRouter);
 router.use(setupRouter);

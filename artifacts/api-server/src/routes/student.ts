@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
-import { usersTable, subscriptionsTable, coursesTable } from "@workspace/db/schema";
+import { usersTable, subscriptionsTable, coursesTable, quizAttemptsTable } from "@workspace/db/schema";
 import { eq, and } from "drizzle-orm";
 import { authenticate, AuthRequest } from "../middlewares/authenticate.js";
 import { TG } from "../lib/telegram.js";
@@ -130,6 +130,59 @@ router.get("/subscriptions", authenticate, async (req: AuthRequest, res) => {
     expiresAt: s.expiresAt ? s.expiresAt.toISOString() : null,
     isActive: s.isActive,
   })));
+});
+
+// ── My Stats (XP, level, streak, quiz results) ───────────────────────────────
+router.get("/my-stats", authenticate, async (req: AuthRequest, res) => {
+  const userId = req.user!.id;
+
+  // All quiz attempts for this student
+  const attempts = await db
+    .select({ score: quizAttemptsTable.score, completedAt: quizAttemptsTable.completedAt })
+    .from(quizAttemptsTable)
+    .where(eq(quizAttemptsTable.userId, userId));
+
+  const totalQuizzes   = attempts.length;
+  const passingQuizzes = attempts.filter(a => parseFloat(a.score) >= 60).length;
+  const starsEarned    = attempts.filter(a => parseFloat(a.score) >= 80).length;
+
+  // XP: each attempt gives (score * 0.5) XP → max 50 XP per quiz
+  const totalXP = Math.round(attempts.reduce((sum, a) => sum + parseFloat(a.score) * 0.5, 0));
+  const xpPerLevel = 200;
+  const level = Math.floor(totalXP / xpPerLevel) + 1;
+  const xpInLevel = totalXP % xpPerLevel;
+
+  // Streak: count consecutive days ending today where user did ≥1 quiz
+  const attemptDays = new Set(
+    attempts.map(a => new Date(a.completedAt).toISOString().split("T")[0])
+  );
+  let streak = 0;
+  const today = new Date();
+  for (let i = 0; i < 365; i++) {
+    const d = new Date(today);
+    d.setDate(d.getDate() - i);
+    const key = d.toISOString().split("T")[0];
+    if (attemptDays.has(key)) streak++;
+    else if (i > 0) break; // gap found
+  }
+
+  // Active subscriptions count
+  const subs = await db
+    .select({ id: subscriptionsTable.id })
+    .from(subscriptionsTable)
+    .where(and(eq(subscriptionsTable.userId, userId), eq(subscriptionsTable.isActive, true)));
+
+  return res.json({
+    totalXP,
+    level,
+    xpInLevel,
+    xpPerLevel,
+    totalQuizzes,
+    passingQuizzes,
+    starsEarned,
+    streak,
+    activeSubscriptions: subs.length,
+  });
 });
 
 export default router;

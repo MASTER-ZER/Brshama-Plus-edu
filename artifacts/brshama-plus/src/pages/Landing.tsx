@@ -14,12 +14,8 @@ const PARTICLES = Array.from({ length: 30 }, (_, i) => ({
   delay: Math.random() * 5,
 }));
 
-const STATS = [
-  { icon: Users, label: "طالب نشط", value: "12K+" },
-  { icon: BookOpen, label: "مادة تعليمية", value: "200+" },
-  { icon: Trophy, label: "مسابقة شهرية", value: "50+" },
-  { icon: Star, label: "تقييم المنصة", value: "4.9" },
-];
+// Stats loaded from API
+type PlatformStats = { students: number; courses: number; competitions: number };
 
 const FEATURES = [
   { icon: "🎯", title: "تعلّم ذكي", desc: "مناهج مُصمَّمة خصيصاً لطلاب مصر بأسلوب مبسَّط وممتع" },
@@ -69,6 +65,14 @@ export default function Landing() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
+  const [platformStats, setPlatformStats] = useState<PlatformStats | null>(null);
+
+  useEffect(() => {
+    fetch("/api/stats")
+      .then(r => r.json())
+      .then(setPlatformStats)
+      .catch(() => {});
+  }, []);
   const cardRef = useRef<HTMLDivElement>(null);
 
   const mouseX = useMotionValue(0);
@@ -211,9 +215,14 @@ export default function Landing() {
               المنصة التعليمية الأولى لطلاب مصر — مواد مشروحة بأسلوب Gen-Z، اختبارات ذكية، ومسابقات مثيرة
             </p>
 
-            {/* Stats */}
+            {/* Stats — real numbers from DB */}
             <div className="grid grid-cols-2 gap-3 mb-8 max-w-md">
-              {STATS.map((stat, i) => (
+              {[
+                { icon: Users,    label: "طالب مسجّل",   value: platformStats ? platformStats.students.toLocaleString("ar-EG")    : "…" },
+                { icon: BookOpen, label: "مادة تعليمية", value: platformStats ? platformStats.courses.toLocaleString("ar-EG")     : "…" },
+                { icon: Trophy,   label: "مسابقة",        value: platformStats ? platformStats.competitions.toLocaleString("ar-EG") : "…" },
+                { icon: Star,     label: "تقييم المنصة",  value: "4.9" },
+              ].map((stat, i) => (
                 <motion.div
                   key={i}
                   initial={{ opacity: 0, y: 20 }}
