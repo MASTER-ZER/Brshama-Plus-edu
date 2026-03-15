@@ -6,12 +6,34 @@ import { authenticate, AuthRequest } from "../middlewares/authenticate.js";
 
 const router = Router();
 
+const ARABIC_TO_GRADE_ID: Record<string, string> = {
+  "الصف الرابع الابتدائي": "grade4_primary",
+  "الصف الخامس الابتدائي": "grade5_primary",
+  "الصف السادس الابتدائي": "grade6_primary",
+  "الأول الإعدادي": "grade1_middle",
+  "الثاني الإعدادي": "grade2_middle",
+  "الثالث الإعدادي": "grade3_middle",
+  "الأول الثانوي": "grade1_high",
+  "الثاني الثانوي": "grade2_high",
+  "الثاني الثانوي علمي": "grade2_high",
+  "الثاني الثانوي أدبي": "grade2_high",
+  "الثالث الثانوي": "grade3_high",
+  "الثالث الثانوي علمي رياضة": "grade3_high",
+  "الثالث الثانوي علمي علوم": "grade3_high",
+  "الثالث الثانوي أدبي": "grade3_high",
+};
+
+function resolveGradeId(grade: string): string {
+  return ARABIC_TO_GRADE_ID[grade] || grade;
+}
+
 router.get("/", authenticate, async (req: AuthRequest, res) => {
   const { grade } = req.query as { grade?: string };
 
   let courses;
   if (grade) {
-    courses = await db.select().from(coursesTable).where(and(eq(coursesTable.grade, grade), eq(coursesTable.isLocked, false)));
+    const gradeId = resolveGradeId(grade);
+    courses = await db.select().from(coursesTable).where(and(eq(coursesTable.grade, gradeId), eq(coursesTable.isLocked, false)));
   } else {
     courses = await db.select().from(coursesTable).where(eq(coursesTable.isLocked, false));
   }

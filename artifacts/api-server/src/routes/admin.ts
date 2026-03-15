@@ -104,6 +104,49 @@ router.post("/users/:userId/unban", async (req, res) => {
   return res.json({ success: true, message: "User unbanned" });
 });
 
+router.get("/users/:userId/full", async (req, res) => {
+  const userId = parseInt(req.params.userId as string);
+  const [user] = await db.select().from(usersTable).where(eq(usersTable.id, userId));
+  if (!user) return res.status(404).json({ error: "Not Found" });
+
+  const subs = await db.select().from(subscriptionsTable).where(eq(subscriptionsTable.userId, userId));
+  const courses = await db.select().from(coursesTable);
+  const courseMap = new Map(courses.map(c => [c.id, c]));
+
+  const payments = await db.select().from(paymentRequestsTable)
+    .where(eq(paymentRequestsTable.userId, userId));
+
+  return res.json({
+    id: user.id,
+    email: user.email,
+    fullName: user.fullName || "",
+    phone: user.phone || "",
+    grade: user.grade || "",
+    semester: user.semester || "",
+    gender: user.gender || "",
+    birthDate: user.birthDate || "",
+    governorate: user.governorate || "",
+    profilePhoto: user.profilePhoto || "",
+    isBanned: user.isBanned,
+    onboardingCompleted: user.onboardingCompleted,
+    createdAt: user.createdAt.toISOString(),
+    subscriptions: subs.map(s => ({
+      courseId: s.courseId,
+      courseName: courseMap.get(s.courseId)?.name || "مادة محذوفة",
+      courseGrade: courseMap.get(s.courseId)?.grade || "",
+      isActive: s.isActive,
+      subscribedAt: s.createdAt?.toISOString() || "",
+    })),
+    payments: payments.map(p => ({
+      id: p.id,
+      amount: p.amount,
+      status: p.status,
+      createdAt: p.createdAt.toISOString(),
+      courseName: courseMap.get(p.courseId)?.name || "",
+    })),
+  });
+});
+
 router.get("/users/:userId/stats", async (req, res) => {
   const userId = parseInt(req.params.userId as string);
   const attempts = await db.select({
