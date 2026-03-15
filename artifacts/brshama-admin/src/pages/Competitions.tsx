@@ -182,14 +182,41 @@ function CompetitionEditor({ comp, onClose, onSaved }: { comp: Competition; onCl
     text: "", options: ["", "", "", ""], correctIndex: 0, difficulty: "medium", hint: ""
   }]);
 
+  const [repairWarning, setRepairWarning] = useState("");
+
+  const tryRepairJSON = (raw: string): string | null => {
+    const trimmed = raw.trim();
+    const startIdx = trimmed.indexOf("[");
+    if (startIdx === -1) return null;
+    const arr = trimmed.slice(startIdx);
+    let depth = 0;
+    let lastCompleteObjEnd = -1;
+    let inString = false;
+    let escape = false;
+    for (let i = 0; i < arr.length; i++) {
+      const ch = arr[i];
+      if (escape) { escape = false; continue; }
+      if (ch === "\\" && inString) { escape = true; continue; }
+      if (ch === '"') { inString = !inString; continue; }
+      if (inString) continue;
+      if (ch === "{") depth++;
+      if (ch === "}") {
+        depth--;
+        if (depth === 0) lastCompleteObjEnd = i;
+      }
+    }
+    if (lastCompleteObjEnd === -1) return null;
+    return arr.slice(0, lastCompleteObjEnd + 1) + "]";
+  };
+
   const parseAIJSON = () => {
     setParsingError("");
+    setRepairWarning("");
     setParsedQuestions(null);
     if (!jsonInput.trim()) { setParsingError("الرجاء لصق JSON أولاً"); return; }
-    try {
-      let data = JSON.parse(jsonInput);
-      if (!Array.isArray(data)) data = [data];
-      const parsed: CQuestion[] = data.map((item: any) => {
+
+    const buildQuestions = (data: any[]): CQuestion[] =>
+      data.map((item: any) => {
         if (!item.question || !item.options || !item.answer)
           throw new Error("كل سؤال يجب أن يحتوي على: question, options, answer");
         if (!Array.isArray(item.options) || item.options.length < 2)
@@ -205,10 +232,33 @@ function CompetitionEditor({ comp, onClose, onSaved }: { comp: Competition; onCl
           difficulty: (item.difficulty === "easy" || item.difficulty === "hard") ? item.difficulty : "medium" as const,
         };
       });
+
+    try {
+      let data = JSON.parse(jsonInput);
+      if (!Array.isArray(data)) data = [data];
+      const parsed = buildQuestions(data);
       if (parsed.length === 0) throw new Error("لم يتم العثور على أسئلة");
       setParsedQuestions(parsed);
-    } catch (e) {
-      setParsingError(`خطأ: ${(e as Error).message}`);
+    } catch (firstErr) {
+      const errMsg = (firstErr as Error).message;
+      const isUnterminated = errMsg.toLowerCase().includes("unterminated") || errMsg.includes("position");
+      if (isUnterminated) {
+        const repaired = tryRepairJSON(jsonInput);
+        if (repaired) {
+          try {
+            const data = JSON.parse(repaired);
+            const parsed = buildQuestions(Array.isArray(data) ? data : [data]);
+            if (parsed.length > 0) {
+              setRepairWarning(`تم إصلاح الـ JSON المقطوع تلقائياً — تم استرداد ${parsed.length} سؤال كامل`);
+              setParsedQuestions(parsed);
+              return;
+            }
+          } catch { /* fall through */ }
+        }
+        setParsingError("الـ JSON مقطوع في المنتصف — الرجاء طلب باقي الأسئلة من ChatGPT وإعادة المحاولة");
+      } else {
+        setParsingError(`خطأ في الصيغة: ${errMsg}`);
+      }
     }
   };
 
@@ -327,6 +377,13 @@ function CompetitionEditor({ comp, onClose, onSaved }: { comp: Competition; onCl
                     <div className="bg-red-500/10 border border-red-500/20 rounded-lg p-3 text-red-400 text-xs flex items-start gap-2">
                       <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
                       {parsingError}
+                    </div>
+                  )}
+
+                  {repairWarning && (
+                    <div className="bg-amber-500/10 border border-amber-500/20 rounded-lg p-3 text-amber-300 text-xs flex items-start gap-2">
+                      <Zap className="w-3.5 h-3.5 mt-0.5 shrink-0 text-amber-400" />
+                      ⚡ {repairWarning}
                     </div>
                   )}
 
