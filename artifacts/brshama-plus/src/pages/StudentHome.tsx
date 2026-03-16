@@ -5,12 +5,15 @@ import {
   PlayCircle, CheckCircle, BookOpen, User,
   Phone, MapPin, Camera, Loader2, Save, Zap,
   Clock, Trophy, Shield, ChevronLeft, Sparkles, Lock, Target, Medal,
-  Star, Atom, FlaskConical, Globe, Calculator, Brain, Music, Palette
+  Star, Atom, FlaskConical, Globe, Calculator, Brain, Music, Palette,
+  Download, Smartphone
 } from "lucide-react";
 import { useGetCourses } from "@workspace/api-client-react";
 import { useAuth, useAuthHeaders } from "@/hooks/use-auth";
 import { StudentLayout } from "@/components/layout/StudentLayout";
 import { formatEGP, cn } from "@/lib/utils";
+import { usePWAInstall } from "@/hooks/use-pwa-install";
+import { PWAInstallModal } from "@/components/PWAInstallModal";
 
 const EGYPTIAN_GOVERNORATES = [
   "القاهرة", "الجيزة", "الإسكندرية", "الدقهلية", "البحيرة", "الفيوم",
@@ -524,6 +527,7 @@ type MyStats = {
 };
 
 function ProfileTab({ user, headers, setUser }: { user: any; headers: any; setUser: any }) {
+  const { isInstallable, isInstalled, showModal, install, dismiss } = usePWAInstall();
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [photoUploading, setPhotoUploading] = useState(false);
@@ -713,6 +717,53 @@ function ProfileTab({ user, headers, setUser }: { user: any; headers: any; setUs
           ))}
         </div>
       </div>
+
+      {/* ── PWA Install Card ── */}
+      {isInstallable && !isInstalled && (
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="rounded-3xl overflow-hidden relative"
+          style={{
+            border: "1px solid rgba(59,11,245,0.35)",
+            background: "linear-gradient(135deg, rgba(59,11,245,0.08) 0%, rgba(0,180,245,0.06) 100%)",
+            boxShadow: "0 0 30px rgba(59,11,245,0.12)",
+          }}
+        >
+          <div className="absolute inset-0 pointer-events-none">
+            <div className="absolute -top-8 -right-8 w-32 h-32 rounded-full opacity-20"
+              style={{ background: "radial-gradient(circle, #3b0ff5, transparent)", filter: "blur(20px)" }} />
+          </div>
+          <div className="relative p-4 flex items-center gap-4">
+            <div className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0"
+              style={{ background: "linear-gradient(135deg, #3b0ff5, #00b4f5)", boxShadow: "0 0 16px rgba(59,11,245,0.4)" }}>
+              <Smartphone className="w-6 h-6 text-white" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-white font-black text-sm">تثبيت التطبيق على الجهاز</p>
+              <p className="text-white/40 text-xs mt-0.5">مذاكرة أسرع حتى بدون إنترنت</p>
+            </div>
+            <button
+              onClick={install}
+              className="shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-xl font-black text-white text-xs"
+              style={{ background: "linear-gradient(135deg, #3b0ff5, #00b4f5)", boxShadow: "0 4px 12px rgba(59,11,245,0.4)" }}
+            >
+              <Download className="w-3.5 h-3.5" />
+              تثبيت
+            </button>
+          </div>
+        </motion.div>
+      )}
+
+      {isInstalled && (
+        <div className="rounded-3xl p-4 flex items-center gap-3"
+          style={{ border: "1px solid rgba(34,197,94,0.25)", background: "rgba(34,197,94,0.06)" }}>
+          <Smartphone className="w-5 h-5 text-green-400 shrink-0" />
+          <p className="text-green-400 text-sm font-bold">التطبيق مثبّت على جهازك ✓</p>
+        </div>
+      )}
+
+      <PWAInstallModal show={showModal} onInstall={install} onDismiss={dismiss} />
 
       {/* ── Info Card ── */}
       <div className="rounded-3xl overflow-hidden" style={{ border: "1px solid rgba(255,255,255,0.07)", background: "rgba(255,255,255,0.02)" }}>

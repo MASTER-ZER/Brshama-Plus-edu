@@ -21,6 +21,8 @@ import AdminContent from "@/pages/admin/AdminContent";
 import AdminPaymentMethods from "@/pages/admin/AdminPaymentMethods";
 import OrderTracking from "@/pages/OrderTracking";
 import NotFound from "@/pages/not-found";
+import { PWAInstallModal } from "@/components/PWAInstallModal";
+import { usePWAInstall } from "@/hooks/use-pwa-install";
 
 const queryClient = new QueryClient();
 
@@ -49,6 +51,11 @@ function Router() {
 
 const GOOGLE_CLIENT_ID = "88790689864-vh31oqjca7r6c13lt14ctp5oav2225gn.apps.googleusercontent.com";
 
+function PWAWrapper() {
+  const { showModal, install, dismiss } = usePWAInstall();
+  return <PWAInstallModal show={showModal} onInstall={install} onDismiss={dismiss} />;
+}
+
 function App() {
   return (
     <ThemeProvider attribute="class" defaultTheme="dark" enableSystem={false}>
@@ -61,6 +68,7 @@ function App() {
               </WouterRouter>
             </AuthProvider>
             <Toaster />
+            <PWAWrapper />
           </TooltipProvider>
         </QueryClientProvider>
       </GoogleOAuthProvider>

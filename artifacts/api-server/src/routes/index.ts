@@ -11,6 +11,7 @@ import youtubeRouter from "./youtube.js";
 import competitionsRouter from "./competitions.js";
 import setupRouter from "./setup.js";
 import telegramWebhookRouter from "./telegram-webhook.js";
+import aiRouter from "./ai.js";
 import { db } from "@workspace/db";
 import { usersTable, coursesTable, competitionsTable } from "@workspace/db/schema";
 import { count, eq } from "drizzle-orm";
@@ -45,5 +46,6 @@ router.use("/admin", adminRouter);
 router.use("/youtube", youtubeRouter);
 router.use(competitionsRouter);
 router.use("/telegram", telegramWebhookRouter);
+router.use("/ai", aiRouter);
 
 export default router;
