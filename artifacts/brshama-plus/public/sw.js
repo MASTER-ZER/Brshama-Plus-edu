@@ -1,4 +1,4 @@
-const CACHE_NAME = "brshama-plus-v1";
+const CACHE_NAME = "brshama-plus-v3";
 
 const STATIC_ASSETS = [
   "/",
