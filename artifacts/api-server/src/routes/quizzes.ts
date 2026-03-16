@@ -25,6 +25,10 @@ router.get("/:quizId", authenticate, async (req: AuthRequest, res) => {
       hint: q.hint || null,
       correctExplanation: q.correctExplanation || null,
       incorrectExplanation: q.incorrectExplanation || null,
+      hasImage: q.hasImage || false,
+      imageUrl: q.imageUrl || null,
+      imageDescription: q.imageDescription || null,
+      optionsType: q.optionsType || "text",
     })),
   });
 });

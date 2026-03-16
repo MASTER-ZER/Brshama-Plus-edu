@@ -31,6 +31,10 @@ type Question = {
   correctExplanation?: string;
   incorrectExplanation?: string;
   difficulty?: "easy" | "medium" | "hard";
+  hasImage?: boolean;
+  imageUrl?: string | null;
+  imageDescription?: string | null;
+  optionsType?: "text" | "image";
 };
 type QuizItem = { id?: number; title: string; timeLimitMinutes: number; questions: Question[] };
 type LessonDetail = {
@@ -90,6 +94,30 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
   const [repairWarning, setRepairWarning] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dragOver = useRef<number | null>(null);
+  const [uploadingImageIdx, setUploadingImageIdx] = useState<number | null>(null);
+
+  const uploadQuestionImage = async (qi: number, file: File) => {
+    setUploadingImageIdx(qi);
+    try {
+      const formData = new FormData();
+      formData.append("image", file);
+      const token = localStorage.getItem("admin_token");
+      const res = await fetch(`/api/admin/quiz-images/upload`, {
+        method: "POST",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        body: formData,
+      });
+      const data = await res.json();
+      if (data.url) {
+        updateQuestion(qi, "imageUrl", data.url);
+        updateQuestion(qi, "hasImage", true);
+      }
+    } catch (e) {
+      console.error("Image upload error", e);
+    } finally {
+      setUploadingImageIdx(null);
+    }
+  };
 
   const reloadLesson = async () => {
     const d = await apiFetch(`/admin/lessons/${lessonId}/full`);
@@ -133,7 +161,7 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
 
   const removeSlide = (idx: number) => setSlides(prev => prev.filter((_, i) => i !== idx).map((s, i) => ({ ...s, orderIndex: i })));
 
-  const addQuestion = () => setQuizForm(q => ({ ...q, questions: [...q.questions, { text: "", options: ["", "", "", ""], correctIndex: 0, difficulty: "medium" as const, hint: "", correctExplanation: "", incorrectExplanation: "" }] }));
+  const addQuestion = () => setQuizForm(q => ({ ...q, questions: [...q.questions, { text: "", options: ["", "", "", ""], correctIndex: 0, difficulty: "medium" as const, hint: "", correctExplanation: "", incorrectExplanation: "", hasImage: false, imageUrl: null, imageDescription: null, optionsType: "text" as const }] }));
   const removeQuestion = (i: number) => setQuizForm(q => ({ ...q, questions: q.questions.filter((_, idx) => idx !== i) }));
   const updateQuestion = (i: number, field: keyof Question, value: unknown) =>
     setQuizForm(q => ({ ...q, questions: q.questions.map((qu, idx) => idx === i ? { ...qu, [field]: value } : qu) }));
@@ -224,6 +252,10 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
           correctExplanation: item.correct_explanation || item.correctExplanation || "",
           incorrectExplanation: item.incorrect_explanation || item.incorrectExplanation || "",
           difficulty: (item.difficulty === "easy" || item.difficulty === "hard") ? item.difficulty : "medium",
+          hasImage: Boolean(item.has_image || item.hasImage || false),
+          imageUrl: item.image_url || item.imageUrl || null,
+          imageDescription: item.image_description || item.imageDescription || null,
+          optionsType: (item.options_type === "image" || item.optionsType === "image") ? "image" : "text",
         };
       });
 
@@ -655,7 +687,10 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
                     <div className="mt-3 p-3 bg-black/40 border border-green-500/20 rounded-xl max-h-48 overflow-y-auto">
                       {parsedQuestions.map((q, i) => (
                         <div key={i} className="mb-2 pb-2 border-b border-white/5 last:border-0">
-                          <p className="text-white text-xs font-bold">{i + 1}. {q.text}</p>
+                          <div className="flex items-start gap-2 mb-1">
+                            <p className="text-white text-xs font-bold flex-1">{i + 1}. {q.text}</p>
+                            {q.hasImage && <span className="shrink-0 text-[9px] bg-blue-500/20 text-blue-300 px-1.5 py-0.5 rounded font-bold">📷 صورة</span>}
+                          </div>
                           {q.options.map((opt, oi) => (
                             <span key={oi} className={cn("inline-block text-[10px] px-1.5 py-0.5 rounded mr-1 mt-1", q.correctIndex === oi ? "bg-green-500/20 text-green-300" : "text-slate-500")}>
                               {String.fromCharCode(0x0627 + oi)}) {opt}
@@ -727,6 +762,40 @@ function LessonEditor({ lessonId, onSaved }: { lessonId: number; onSaved: () => 
                         <input value={q.hint || ""} onChange={e => updateQuestion(qi, "hint", e.target.value)} className="w-full bg-amber-500/5 border border-amber-500/20 rounded-lg p-2.5 text-amber-300 placeholder:text-amber-500/40 focus:outline-none text-xs" placeholder="💡 التلميح (hint) — اختياري" />
                         <input value={q.correctExplanation || ""} onChange={e => updateQuestion(qi, "correctExplanation", e.target.value)} className="w-full bg-green-500/5 border border-green-500/20 rounded-lg p-2.5 text-green-300 placeholder:text-green-500/40 focus:outline-none text-xs" placeholder="✅ شرح الإجابة الصحيحة — اختياري" />
                         <input value={q.incorrectExplanation || ""} onChange={e => updateQuestion(qi, "incorrectExplanation", e.target.value)} className="w-full bg-red-500/5 border border-red-500/20 rounded-lg p-2.5 text-red-300 placeholder:text-red-500/40 focus:outline-none text-xs" placeholder="❌ شرح الإجابة الخاطئة — اختياري" />
+                      </div>
+                      {/* Image section */}
+                      <div className="mt-3 border-t border-white/5 pt-3 space-y-2">
+                        <div className="flex items-center gap-2">
+                          <label className="flex-1 flex items-center justify-center gap-2 bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 rounded-xl p-2.5 text-blue-300 text-xs font-bold cursor-pointer transition-all">
+                            {uploadingImageIdx === qi ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ImageIcon className="w-3.5 h-3.5" />}
+                            {q.imageUrl ? "تغيير الصورة" : "رفع صورة للسؤال"}
+                            <input type="file" accept="image/*" className="hidden" disabled={uploadingImageIdx !== null} onChange={e => { const f = e.target.files?.[0]; if (f) uploadQuestionImage(qi, f); e.target.value = ""; }} />
+                          </label>
+                          {q.imageUrl && (
+                            <button onClick={() => { updateQuestion(qi, "imageUrl", null); updateQuestion(qi, "hasImage", false); }} className="p-2.5 bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 rounded-xl text-red-400 transition-all">
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                        {q.imageUrl && (
+                          <div className="relative rounded-xl overflow-hidden border border-blue-500/20">
+                            <img src={q.imageUrl} alt="question" className="w-full max-h-40 object-contain bg-black/40" />
+                          </div>
+                        )}
+                        {q.hasImage && (
+                          <input value={q.imageDescription || ""} onChange={e => updateQuestion(qi, "imageDescription", e.target.value)} className="w-full bg-blue-500/5 border border-blue-500/20 rounded-lg p-2.5 text-blue-200 placeholder:text-blue-400/40 focus:outline-none text-xs" placeholder="📝 وصف الصورة للطلاب (اختياري)" />
+                        )}
+                        <div className="flex items-center gap-3">
+                          <span className="text-slate-500 text-xs">نوع الخيارات:</span>
+                          <label className="flex items-center gap-1.5 cursor-pointer">
+                            <input type="radio" name={`opttype-${qi}`} checked={q.optionsType !== "image"} onChange={() => updateQuestion(qi, "optionsType", "text")} className="accent-primary" />
+                            <span className="text-xs text-slate-400">نص</span>
+                          </label>
+                          <label className="flex items-center gap-1.5 cursor-pointer">
+                            <input type="radio" name={`opttype-${qi}`} checked={q.optionsType === "image"} onChange={() => updateQuestion(qi, "optionsType", "image")} className="accent-primary" />
+                            <span className="text-xs text-slate-400">صور</span>
+                          </label>
+                        </div>
                       </div>
                     </div>
                   ))}

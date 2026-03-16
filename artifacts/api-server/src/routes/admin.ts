@@ -404,6 +404,37 @@ router.delete("/lessons/:lessonId", async (req, res) => {
   return res.json({ success: true, message: "Lesson deleted" });
 });
 
+function mapQuestion(iq: any) {
+  return {
+    id: iq.id, text: iq.text, options: iq.options,
+    correctIndex: iq.correctIndex, difficulty: iq.difficulty,
+    hint: iq.hint, correctExplanation: iq.correctExplanation,
+    incorrectExplanation: iq.incorrectExplanation,
+    hasImage: iq.hasImage || false,
+    imageUrl: iq.imageUrl || null,
+    imageDescription: iq.imageDescription || null,
+    optionsType: iq.optionsType || "text",
+  };
+}
+
+function buildQuestionValues(q: any, quizId: number, index: number) {
+  return {
+    quizId,
+    text: q.text,
+    options: q.options,
+    correctIndex: q.correctIndex,
+    orderIndex: index,
+    hint: q.hint || null,
+    correctExplanation: q.correctExplanation || null,
+    incorrectExplanation: q.incorrectExplanation || null,
+    difficulty: q.difficulty || "medium",
+    hasImage: Boolean(q.hasImage || q.has_image || false),
+    imageUrl: q.imageUrl || q.image_url || null,
+    imageDescription: q.imageDescription || q.image_description || null,
+    optionsType: q.optionsType || q.options_type || "text",
+  };
+}
+
 router.post("/lessons/:lessonId/quiz", async (req, res) => {
   const lessonId = parseInt(req.params.lessonId as string);
   const { title, timeLimitMinutes, questions } = req.body;
@@ -412,24 +443,8 @@ router.post("/lessons/:lessonId/quiz", async (req, res) => {
 
   const insertedQuestions = [];
   for (let i = 0; i < questions.length; i++) {
-    const q = questions[i];
-    const [iq] = await db.insert(questionsTable).values({
-      quizId: quiz.id,
-      text: q.text,
-      options: q.options,
-      correctIndex: q.correctIndex,
-      orderIndex: i,
-      hint: q.hint || null,
-      correctExplanation: q.correctExplanation || null,
-      incorrectExplanation: q.incorrectExplanation || null,
-      difficulty: q.difficulty || "medium",
-    }).returning();
-    insertedQuestions.push({
-      id: iq.id, text: iq.text, options: iq.options,
-      correctIndex: iq.correctIndex, difficulty: iq.difficulty,
-      hint: iq.hint, correctExplanation: iq.correctExplanation,
-      incorrectExplanation: iq.incorrectExplanation,
-    });
+    const [iq] = await db.insert(questionsTable).values(buildQuestionValues(questions[i], quiz.id, i)).returning();
+    insertedQuestions.push(mapQuestion(iq));
   }
 
   return res.status(201).json({
@@ -452,27 +467,40 @@ router.put("/quizzes/:quizId", async (req, res) => {
 
   const insertedQuestions = [];
   for (let i = 0; i < questions.length; i++) {
-    const q = questions[i];
-    const [iq] = await db.insert(questionsTable).values({
-      quizId,
-      text: q.text,
-      options: q.options,
-      correctIndex: q.correctIndex,
-      orderIndex: i,
-      hint: q.hint || null,
-      correctExplanation: q.correctExplanation || null,
-      incorrectExplanation: q.incorrectExplanation || null,
-      difficulty: q.difficulty || "medium",
-    }).returning();
-    insertedQuestions.push({
-      id: iq.id, text: iq.text, options: iq.options,
-      correctIndex: iq.correctIndex, difficulty: iq.difficulty,
-      hint: iq.hint, correctExplanation: iq.correctExplanation,
-      incorrectExplanation: iq.incorrectExplanation,
-    });
+    const [iq] = await db.insert(questionsTable).values(buildQuestionValues(questions[i], quizId, i)).returning();
+    insertedQuestions.push(mapQuestion(iq));
   }
 
   return res.json({ id: quiz.id, title: quiz.title, timeLimitMinutes: quiz.timeLimitMinutes, questions: insertedQuestions });
+});
+
+// Quiz image upload (admin only - server-side multer upload to object storage)
+const quizImageUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
+router.post("/quiz-images/upload", quizImageUpload.single("image"), async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: "No image uploaded" });
+  try {
+    const bucketId = process.env.DEFAULT_OBJECT_STORAGE_BUCKET_ID;
+    if (!bucketId) return res.status(500).json({ error: "Object storage not configured" });
+    const { objectStorageClient } = await import("../lib/objectStorage.js");
+    const objectId = `quiz-images/${Date.now()}-${Math.random().toString(36).slice(2)}.${req.file.originalname.split(".").pop() || "jpg"}`;
+    const bucket = objectStorageClient.bucket(bucketId);
+    const file = bucket.file(objectId);
+    await file.save(req.file.buffer, { contentType: req.file.mimetype, resumable: false });
+    await file.makePublic();
+    const publicUrl = `https://storage.googleapis.com/${bucketId}/${objectId}`;
+    return res.json({ url: publicUrl });
+  } catch (err) {
+    console.error("Quiz image upload error:", err);
+    return res.status(500).json({ error: "Upload failed" });
+  }
+});
+
+// Update a single question's imageUrl after upload
+router.patch("/questions/:questionId/image-url", async (req, res) => {
+  const { imageUrl } = req.body;
+  const qId = parseInt(req.params.questionId as string);
+  await db.update(questionsTable).set({ imageUrl: imageUrl || null, hasImage: Boolean(imageUrl) }).where(eq(questionsTable.id, qId));
+  return res.json({ ok: true });
 });
 
 router.delete("/quizzes/:quizId", async (req, res) => {
@@ -538,16 +566,7 @@ router.get("/lessons/:lessonId/full", async (req, res) => {
       id: quiz.id,
       title: quiz.title,
       timeLimitMinutes: quiz.timeLimitMinutes,
-      questions: questions.sort((a, b) => a.orderIndex - b.orderIndex).map(q => ({
-        id: q.id,
-        text: q.text,
-        options: q.options,
-        correctIndex: q.correctIndex,
-        difficulty: q.difficulty || "medium",
-        hint: q.hint || "",
-        correctExplanation: q.correctExplanation || "",
-        incorrectExplanation: q.incorrectExplanation || "",
-      })),
+      questions: questions.sort((a, b) => a.orderIndex - b.orderIndex).map(q => mapQuestion(q)),
     };
   }));
 

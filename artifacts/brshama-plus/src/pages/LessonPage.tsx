@@ -26,6 +26,10 @@ type QuizQuestion = {
   hint?: string | null;
   correctExplanation?: string | null;
   incorrectExplanation?: string | null;
+  hasImage?: boolean;
+  imageUrl?: string | null;
+  imageDescription?: string | null;
+  optionsType?: "text" | "image";
 };
 
 type QuizResult = {
@@ -259,6 +263,7 @@ function FeedbackCard({
 export default function LessonPage() {
   const [, params] = useRoute("/lessons/:id");
   const lessonId = parseInt(params?.id || "0");
+  const { user } = useAuth();
   const headers = useAuthHeaders();
 
   const { data: lesson, isLoading } = useGetLesson(lessonId, { ...headers, query: { enabled: !!lessonId } });
@@ -286,6 +291,7 @@ export default function LessonPage() {
   const [showHint, setShowHint] = useState(false);
   const [feedback, setFeedback] = useState<{ correct: boolean; explanation: string | null } | null>(null);
   const [lockedQuestions, setLockedQuestions] = useState<Set<number>>(new Set());
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
   const submitQuiz = useSubmitQuiz({ ...headers });
 
@@ -772,6 +778,49 @@ export default function LessonPage() {
                       </span>
                     )}
 
+                    {/* Question image — liquid glass frame with watermark */}
+                    {currentQ?.hasImage && currentQ.imageUrl && (
+                      <div
+                        className="relative mb-5 rounded-2xl overflow-hidden cursor-zoom-in border border-white/10 shadow-xl"
+                        style={{ background: "rgba(255,255,255,0.04)", backdropFilter: "blur(16px)" }}
+                        onClick={() => setLightboxUrl(currentQ.imageUrl!)}
+                      >
+                        <img
+                          src={currentQ.imageUrl}
+                          alt={currentQ.imageDescription || "صورة السؤال"}
+                          className="w-full max-h-64 object-contain"
+                          style={{ pointerEvents: "none", userSelect: "none", WebkitUserSelect: "none" }}
+                          onContextMenu={e => e.preventDefault()}
+                        />
+                        {/* CSS watermark overlay */}
+                        <div
+                          className="absolute inset-0 pointer-events-none"
+                          style={{ userSelect: "none", WebkitUserSelect: "none" }}
+                        >
+                          <div
+                            className="absolute inset-[-40%] flex flex-wrap gap-8 overflow-hidden"
+                            style={{ transform: "rotate(-18deg)", opacity: 0.07 }}
+                          >
+                            {Array.from({ length: 30 }).map((_, i) => (
+                              <span key={i} className="text-white text-xs font-black whitespace-nowrap">
+                                {user?.fullName || "طالب"} · {user?.phone || ""}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                        {/* Description tooltip */}
+                        {currentQ.imageDescription && (
+                          <div className="absolute bottom-0 left-0 right-0 bg-black/60 px-3 py-1.5 text-xs text-slate-300 text-center backdrop-blur-sm">
+                            {currentQ.imageDescription}
+                          </div>
+                        )}
+                        {/* Expand icon */}
+                        <div className="absolute top-2 right-2 bg-black/50 rounded-full p-1.5 backdrop-blur-sm">
+                          <ImageIcon className="w-3.5 h-3.5 text-white/70" />
+                        </div>
+                      </div>
+                    )}
+
                     <h3 className="text-2xl text-white font-bold mb-6 leading-relaxed">
                       {currentQ?.text}
                     </h3>
@@ -808,73 +857,126 @@ export default function LessonPage() {
                     )}
 
                     {/* Answer options */}
-                    <div className="space-y-3 mb-4">
-                      {currentQ?.options.map((opt, idx) => {
-                        const isSelected = answers[qId] === idx;
-                        const isCorrectOpt = idx === currentQ.correctIndex;
-                        const showResult = isQuestionLocked;
-                        const isWrongSelected = showResult && isSelected && !isCorrectOpt;
-                        const isGolden = showResult && isCorrectOpt;
+                    {currentQ?.optionsType === "image" ? (
+                      /* ── Image options: 2×2 glass tile grid ── */
+                      <div className="grid grid-cols-2 gap-3 mb-4">
+                        {currentQ?.options.map((opt, idx) => {
+                          const isSelected = answers[qId] === idx;
+                          const isCorrectOpt = idx === currentQ.correctIndex;
+                          const showResult = isQuestionLocked;
+                          const isWrongSelected = showResult && isSelected && !isCorrectOpt;
+                          const isGolden = showResult && isCorrectOpt;
+                          return (
+                            <motion.button
+                              key={idx}
+                              onClick={() => handleAnswerSelect(qId, idx)}
+                              disabled={isQuestionLocked}
+                              animate={isWrongSelected ? { x: [0, -5, 5, -3, 3, 0] } : {}}
+                              transition={isWrongSelected ? { duration: 0.4 } : {}}
+                              className="relative rounded-2xl overflow-hidden border-2 transition-all duration-300 aspect-square flex flex-col"
+                              style={{
+                                borderColor: isGolden ? "rgba(251,191,36,0.7)" : isWrongSelected ? "rgba(239,68,68,0.6)" : isSelected ? "rgba(124,58,237,0.7)" : "rgba(255,255,255,0.08)",
+                                boxShadow: isGolden ? "0 0 20px rgba(251,191,36,0.3)" : isSelected ? "0 0 15px rgba(124,58,237,0.25)" : "none",
+                              }}
+                              onContextMenu={e => e.preventDefault()}
+                            >
+                              <div className="flex-1 relative">
+                                <img
+                                  src={opt}
+                                  alt={`خيار ${idx + 1}`}
+                                  className="w-full h-full object-cover"
+                                  style={{ userSelect: "none", WebkitUserSelect: "none", pointerEvents: "none" }}
+                                  draggable={false}
+                                />
+                                {/* watermark */}
+                                <div className="absolute inset-0 pointer-events-none overflow-hidden" style={{ opacity: 0.05 }}>
+                                  <span className="text-white text-[8px] font-black absolute top-1 left-1 rotate-[-18deg] whitespace-nowrap">{user?.fullName}</span>
+                                </div>
+                                {showResult && (
+                                  <div className={cn("absolute inset-0 flex items-center justify-center", isGolden ? "bg-amber-400/20" : isWrongSelected ? "bg-red-500/20" : "bg-black/30")}>
+                                    {isGolden && <CheckCircle className="w-8 h-8 text-amber-400" />}
+                                    {isWrongSelected && <XCircle className="w-8 h-8 text-red-400" />}
+                                  </div>
+                                )}
+                              </div>
+                              <div className={cn("text-center text-xs font-bold py-1.5 px-2 shrink-0", isGolden ? "bg-amber-400/20 text-amber-300" : isWrongSelected ? "bg-red-500/15 text-red-400" : isSelected ? "bg-violet-600/20 text-violet-300" : "bg-black/30 text-slate-400")}>
+                                {String.fromCharCode(0x0627 + idx)}
+                                {isGolden && " ✨"}
+                              </div>
+                            </motion.button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      /* ── Text options: vertical list ── */
+                      <div className="space-y-3 mb-4">
+                        {currentQ?.options.map((opt, idx) => {
+                          const isSelected = answers[qId] === idx;
+                          const isCorrectOpt = idx === currentQ.correctIndex;
+                          const showResult = isQuestionLocked;
+                          const isWrongSelected = showResult && isSelected && !isCorrectOpt;
+                          const isGolden = showResult && isCorrectOpt;
 
-                        return (
-                          <motion.button
-                            key={idx}
-                            onClick={() => handleAnswerSelect(qId, idx)}
-                            disabled={isQuestionLocked}
-                            animate={isWrongSelected ? { x: [0, -6, 6, -4, 4, 0] } : {}}
-                            transition={isWrongSelected ? { duration: 0.4, ease: "easeInOut" } : {}}
-                            className="w-full text-right p-5 rounded-2xl font-bold text-base transition-all duration-300"
-                            style={{
-                              background: isGolden
-                                ? "linear-gradient(135deg, rgba(251,191,36,0.18), rgba(245,158,11,0.10))"
-                                : isWrongSelected
-                                  ? "rgba(239,68,68,0.12)"
-                                  : showResult && !isCorrectOpt
-                                    ? "rgba(0,0,0,0.15)"
+                          return (
+                            <motion.button
+                              key={idx}
+                              onClick={() => handleAnswerSelect(qId, idx)}
+                              disabled={isQuestionLocked}
+                              animate={isWrongSelected ? { x: [0, -6, 6, -4, 4, 0] } : {}}
+                              transition={isWrongSelected ? { duration: 0.4, ease: "easeInOut" } : {}}
+                              className="w-full text-right p-5 rounded-2xl font-bold text-base transition-all duration-300"
+                              style={{
+                                background: isGolden
+                                  ? "linear-gradient(135deg, rgba(251,191,36,0.18), rgba(245,158,11,0.10))"
+                                  : isWrongSelected
+                                    ? "rgba(239,68,68,0.12)"
+                                    : showResult && !isCorrectOpt
+                                      ? "rgba(0,0,0,0.15)"
+                                      : isSelected
+                                        ? "rgba(124,58,237,0.18)"
+                                        : "rgba(255,255,255,0.04)",
+                                border: `2px solid ${
+                                  isGolden ? "rgba(251,191,36,0.6)"
+                                    : isWrongSelected ? "rgba(239,68,68,0.5)"
+                                      : showResult && !isCorrectOpt ? "rgba(255,255,255,0.04)"
+                                        : isSelected ? "rgba(124,58,237,0.7)"
+                                          : "rgba(255,255,255,0.07)"
+                                }`,
+                                color: showResult && !isCorrectOpt && !isSelected ? "rgba(255,255,255,0.3)" : "white",
+                                boxShadow: isGolden
+                                  ? "0 0 20px rgba(251,191,36,0.3), 0 0 40px rgba(251,191,36,0.15)"
+                                  : isWrongSelected
+                                    ? "0 0 18px rgba(239,68,68,0.25)"
                                     : isSelected
-                                      ? "rgba(124,58,237,0.18)"
-                                      : "rgba(255,255,255,0.04)",
-                              border: `2px solid ${
-                                isGolden ? "rgba(251,191,36,0.6)"
-                                  : isWrongSelected ? "rgba(239,68,68,0.5)"
-                                    : showResult && !isCorrectOpt ? "rgba(255,255,255,0.04)"
-                                      : isSelected ? "rgba(124,58,237,0.7)"
-                                        : "rgba(255,255,255,0.07)"
-                              }`,
-                              color: showResult && !isCorrectOpt && !isSelected ? "rgba(255,255,255,0.3)" : "white",
-                              boxShadow: isGolden
-                                ? "0 0 20px rgba(251,191,36,0.3), 0 0 40px rgba(251,191,36,0.15)"
-                                : isWrongSelected
-                                  ? "0 0 18px rgba(239,68,68,0.25)"
-                                  : isSelected
-                                    ? "0 0 15px rgba(124,58,237,0.25)"
-                                    : "none",
-                              animation: isWrongSelected ? "glitch 0.3s 0.15s 1 forwards" : "none",
-                            }}
-                          >
-                            <span className="flex items-center gap-3">
-                              <span
-                                className="w-7 h-7 rounded-full border-2 inline-flex items-center justify-center text-sm font-black shrink-0 transition-all"
-                                style={{
-                                  background: isGolden ? "#fbbf24" : isWrongSelected ? "#ef4444" : isSelected ? "rgba(124,58,237,0.8)" : "transparent",
-                                  borderColor: isGolden ? "#fbbf24" : isWrongSelected ? "#ef4444" : isSelected ? "rgba(124,58,237,0.9)" : "rgba(255,255,255,0.2)",
-                                  color: isGolden || isWrongSelected || isSelected ? "white" : "rgba(255,255,255,0.3)",
-                                }}
-                              >
-                                {showResult && isCorrectOpt
-                                  ? <CheckCircle className="w-4 h-4" />
-                                  : showResult && isSelected && !isCorrectOpt
-                                    ? <XCircle className="w-4 h-4" />
-                                    : String.fromCharCode(0x0627 + idx)
-                                }
+                                      ? "0 0 15px rgba(124,58,237,0.25)"
+                                      : "none",
+                                animation: isWrongSelected ? "glitch 0.3s 0.15s 1 forwards" : "none",
+                              }}
+                            >
+                              <span className="flex items-center gap-3">
+                                <span
+                                  className="w-7 h-7 rounded-full border-2 inline-flex items-center justify-center text-sm font-black shrink-0 transition-all"
+                                  style={{
+                                    background: isGolden ? "#fbbf24" : isWrongSelected ? "#ef4444" : isSelected ? "rgba(124,58,237,0.8)" : "transparent",
+                                    borderColor: isGolden ? "#fbbf24" : isWrongSelected ? "#ef4444" : isSelected ? "rgba(124,58,237,0.9)" : "rgba(255,255,255,0.2)",
+                                    color: isGolden || isWrongSelected || isSelected ? "white" : "rgba(255,255,255,0.3)",
+                                  }}
+                                >
+                                  {showResult && isCorrectOpt
+                                    ? <CheckCircle className="w-4 h-4" />
+                                    : showResult && isSelected && !isCorrectOpt
+                                      ? <XCircle className="w-4 h-4" />
+                                      : String.fromCharCode(0x0627 + idx)
+                                  }
+                                </span>
+                                {opt}
+                                {isGolden && <span className="mr-auto text-amber-400 text-lg">✨</span>}
                               </span>
-                              {opt}
-                              {isGolden && <span className="mr-auto text-amber-400 text-lg">✨</span>}
-                            </span>
-                          </motion.button>
-                        );
-                      })}
-                    </div>
+                            </motion.button>
+                          );
+                        })}
+                      </div>
+                    )}
 
                     {/* Feedback Card */}
                     <AnimatePresence>
@@ -923,6 +1025,54 @@ export default function LessonPage() {
           )}
         </div>
       </div>
+      {/* ── Lightbox Modal ── */}
+      <AnimatePresence>
+        {lightboxUrl && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[200] flex items-center justify-center bg-black/90 backdrop-blur-xl p-4"
+            onClick={() => setLightboxUrl(null)}
+            onContextMenu={e => e.preventDefault()}
+          >
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              className="relative max-w-3xl w-full"
+              onClick={e => e.stopPropagation()}
+            >
+              <div className="relative rounded-2xl overflow-hidden border border-white/10">
+                <img
+                  src={lightboxUrl}
+                  alt="question"
+                  className="w-full object-contain max-h-[80vh]"
+                  style={{ userSelect: "none", WebkitUserSelect: "none", pointerEvents: "none" }}
+                  onContextMenu={e => e.preventDefault()}
+                  draggable={false}
+                />
+                {/* Watermark over lightbox */}
+                <div className="absolute inset-0 pointer-events-none" style={{ userSelect: "none" }}>
+                  <div className="absolute inset-[-40%] flex flex-wrap gap-12 overflow-hidden" style={{ transform: "rotate(-18deg)", opacity: 0.06 }}>
+                    {Array.from({ length: 40 }).map((_, i) => (
+                      <span key={i} className="text-white text-sm font-black whitespace-nowrap">
+                        {user?.fullName || "طالب"} · {user?.phone || ""}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <button
+                onClick={() => setLightboxUrl(null)}
+                className="absolute -top-10 right-0 text-white/60 hover:text-white text-sm"
+              >
+                ✕ إغلاق
+              </button>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </StudentLayout>
   );
 }

@@ -74,7 +74,8 @@ artifacts-monorepo/
 - **Grade Promotion**: Button in Users page to auto-promote all students to next grade
 - Pending payment approvals with screenshot viewer
 - Content tree: Grade → Courses → Units → Lessons
-- Lesson editor: YouTube URL, slides, quiz builder
+- Lesson editor: YouTube URL, slides, quiz builder with image upload per question
+- **Exam Image System**: Questions can have images (uploaded to GCS object storage); admin can set question image, description, and whether options are images (2×2 grid) or text
 - Payment methods management
 - **Social Moderation Panel**: View/hide/delete all posts and daily snaps
 - **Suggestions & Complaints**: `/suggestions` — view, reply, and close student messages
@@ -88,7 +89,7 @@ artifacts-monorepo/
 - `lessons` - Individual lessons with video/slides
 - `slides` - Lesson slide images/PDFs
 - `quizzes` - MCQ quizzes per lesson (multiple quizzes per lesson supported, no UNIQUE constraint on lesson_id)
-- `questions` - Quiz questions with options
+- `questions` - Quiz questions with options + image fields (`has_image`, `image_url`, `image_description`, `options_type`)
 - `quiz_attempts` - Student quiz results
 - `payment_methods` - Vodafone Cash, InstaPay, etc.
 - `payment_requests` - Student payment submissions
@@ -114,6 +115,11 @@ All routes under `/api`:
 - `/admin/*` - All admin operations
 - `/youtube/info` - YouTube video metadata
 - `/uploads/*` - Payment screenshot files
+- `/storage/uploads/request-url` - Request presigned URL for file upload
+- `/storage/objects/*` - Serve private object storage files
+- `/storage/public-objects/*` - Serve public object storage files
+- `/admin/quiz-images/upload` - Admin: upload question image to GCS (multipart)
+- `/admin/questions/:id/image-url` - Admin: update question image URL
 
 ## Authentication
 

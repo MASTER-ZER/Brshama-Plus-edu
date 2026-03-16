@@ -14,6 +14,7 @@ import telegramWebhookRouter from "./telegram-webhook.js";
 import aiRouter from "./ai.js";
 import socialRouter from "./social.js";
 import leaderboardRouter from "./leaderboard.js";
+import storageRouter from "./storage.js";
 import { db } from "@workspace/db";
 import { usersTable, coursesTable, competitionsTable, adminMessagesTable } from "@workspace/db/schema";
 import { count, eq } from "drizzle-orm";
@@ -63,5 +64,6 @@ router.use("/telegram", telegramWebhookRouter);
 router.use("/ai", aiRouter);
 router.use("/social", socialRouter);
 router.use("/leaderboard", leaderboardRouter);
+router.use(storageRouter);
 
 export default router;

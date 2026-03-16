@@ -23,6 +23,10 @@ export const questionsTable = pgTable("questions", {
   correctExplanation: text("correct_explanation"),
   incorrectExplanation: text("incorrect_explanation"),
   difficulty: text("difficulty").default("medium"),
+  hasImage: boolean("has_image").notNull().default(false),
+  imageUrl: text("image_url"),
+  imageDescription: text("image_description"),
+  optionsType: text("options_type").notNull().default("text"),
 });
 
 export const quizAttemptsTable = pgTable("quiz_attempts", {
