@@ -64,11 +64,17 @@ export default function PaymentFlow() {
     }
   };
 
+  const isCoupon100 = appliedCoupon?.discountPercent === 100;
+
   const handleStep1Submit = async () => {
-    if (!selectedMethodId) return;
+    if (!selectedMethodId && !isCoupon100) return;
     try {
       const res = await requestMutation.mutateAsync({
-        data: { courseId, paymentMethodId: selectedMethodId, couponCode: appliedCoupon?.code } as any
+        data: {
+          courseId,
+          paymentMethodId: isCoupon100 ? (activeMethods[0]?.id ?? 0) : selectedMethodId,
+          couponCode: appliedCoupon?.code
+        } as any
       });
       if ((res as any).freeEnrollment) {
         setFreeEnrollment(true);
@@ -185,49 +191,63 @@ export default function PaymentFlow() {
                   )}
                 </div>
 
-                {/* Payment Methods */}
-                <div className="grid gap-3">
-                  {activeMethods.map(method => (
-                    <motion.div
-                      key={method.id}
-                      onClick={() => setSelectedMethodId(method.id)}
-                      whileHover={{ scale: 1.01 }}
-                      whileTap={{ scale: 0.99 }}
-                      className={`p-4 rounded-2xl border-2 transition-all cursor-pointer flex items-center justify-between gap-4 ${
-                        selectedMethodId === method.id
-                          ? "bg-primary/20 border-primary text-white shadow-lg shadow-primary/20"
-                          : "bg-white/5 border-white/10 text-white/80 hover:bg-white/8 hover:border-white/20"
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-lg font-black ${
-                          selectedMethodId === method.id ? "bg-primary/30" : "bg-white/10"
-                        }`}>
-                          💳
-                        </div>
-                        <div>
-                          <h3 className="font-black text-sm">{method.name}</h3>
-                          <div className="text-base font-mono tracking-wider mt-0.5 text-white/70">{method.number}</div>
-                        </div>
-                      </div>
-                      <button
-                        onClick={(e) => { e.stopPropagation(); handleCopy(method.number); }}
-                        className="bg-black/30 hover:bg-black/50 px-3 py-1.5 rounded-lg flex items-center gap-1.5 text-xs font-bold transition-colors shrink-0"
+                {/* Payment Methods — hidden when 100% coupon */}
+                {!isCoupon100 && (
+                  <div className="grid gap-3">
+                    {activeMethods.map(method => (
+                      <motion.div
+                        key={method.id}
+                        onClick={() => setSelectedMethodId(method.id)}
+                        whileHover={{ scale: 1.01 }}
+                        whileTap={{ scale: 0.99 }}
+                        className={`p-4 rounded-2xl border-2 transition-all cursor-pointer flex items-center justify-between gap-4 ${
+                          selectedMethodId === method.id
+                            ? "bg-primary/20 border-primary text-white shadow-lg shadow-primary/20"
+                            : "bg-white/5 border-white/10 text-white/80 hover:bg-white/8 hover:border-white/20"
+                        }`}
                       >
-                        {isCopied ? <CheckCircle className="w-3.5 h-3.5 text-green-400" /> : <Copy className="w-3.5 h-3.5" />}
-                        {isCopied ? "تم النسخ" : "نسخ"}
-                      </button>
-                    </motion.div>
-                  ))}
-                </div>
+                        <div className="flex items-center gap-3">
+                          <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-lg font-black ${
+                            selectedMethodId === method.id ? "bg-primary/30" : "bg-white/10"
+                          }`}>
+                            💳
+                          </div>
+                          <div>
+                            <h3 className="font-black text-sm">{method.name}</h3>
+                            <div className="text-base font-mono tracking-wider mt-0.5 text-white/70">{method.number}</div>
+                          </div>
+                        </div>
+                        <button
+                          onClick={(e) => { e.stopPropagation(); handleCopy(method.number); }}
+                          className="bg-black/30 hover:bg-black/50 px-3 py-1.5 rounded-lg flex items-center gap-1.5 text-xs font-bold transition-colors shrink-0"
+                        >
+                          {isCopied ? <CheckCircle className="w-3.5 h-3.5 text-green-400" /> : <Copy className="w-3.5 h-3.5" />}
+                          {isCopied ? "تم النسخ" : "نسخ"}
+                        </button>
+                      </motion.div>
+                    ))}
+                  </div>
+                )}
+
+                {isCoupon100 && (
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.95 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    className="p-5 rounded-2xl bg-green-500/10 border border-green-500/30 text-center"
+                  >
+                    <div className="text-3xl mb-2">🎉</div>
+                    <p className="text-green-400 font-black text-lg">الكورس مجاني 100%</p>
+                    <p className="text-white/50 text-sm mt-1">اضغط زر التسجيل المجاني أدناه</p>
+                  </motion.div>
+                )}
 
                 <button
                   onClick={handleStep1Submit}
-                  disabled={!selectedMethodId || requestMutation.isPending}
+                  disabled={(!selectedMethodId && !isCoupon100) || requestMutation.isPending}
                   className="btn-primary w-full text-base flex justify-center items-center gap-2"
                 >
                   {requestMutation.isPending && <Loader2 className="w-5 h-5 animate-spin" />}
-                  لقد قمت بالتحويل، المتابعة
+                  {isCoupon100 ? "تسجيل مجاني ✓" : "لقد قمت بالتحويل، المتابعة"}
                 </button>
               </motion.div>
             )}

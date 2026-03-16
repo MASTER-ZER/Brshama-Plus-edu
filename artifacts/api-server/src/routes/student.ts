@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
-import { usersTable, subscriptionsTable, coursesTable, quizAttemptsTable } from "@workspace/db/schema";
-import { eq, and } from "drizzle-orm";
+import { usersTable, subscriptionsTable, coursesTable, quizAttemptsTable, dailySnapsTable, suggestionsTable } from "@workspace/db/schema";
+import { eq, and, desc } from "drizzle-orm";
 import { authenticate, AuthRequest } from "../middlewares/authenticate.js";
 import { TG } from "../lib/telegram.js";
 import multer from "multer";
@@ -27,12 +27,12 @@ const router = Router();
 
 router.post("/onboarding", authenticate, async (req: AuthRequest, res) => {
   const { fullName, birthDate, gender, governorate, grade, semester, phone } = req.body;
-  if (!fullName || !birthDate || !gender || !governorate || !grade || !semester || !phone) {
+  if (!fullName || !birthDate || !gender || !governorate || !grade || !phone) {
     return res.status(400).json({ error: "Bad Request", message: "All fields are required" });
   }
 
   const [user] = await db.update(usersTable)
-    .set({ fullName, birthDate, gender, governorate, grade, semester, phone, onboardingCompleted: true })
+    .set({ fullName, birthDate, gender, governorate, grade, semester: semester || null, phone, onboardingCompleted: true })
     .where(eq(usersTable.id, req.user!.id))
     .returning();
 
@@ -58,6 +58,22 @@ router.post("/onboarding", authenticate, async (req: AuthRequest, res) => {
 router.get("/profile", authenticate, async (req: AuthRequest, res) => {
   const [user] = await db.select().from(usersTable).where(eq(usersTable.id, req.user!.id));
   if (!user) return res.status(404).json({ error: "Not Found" });
+
+  const today = new Date().toISOString().slice(0, 10);
+  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const lastSnap = await db
+    .select()
+    .from(dailySnapsTable)
+    .where(eq(dailySnapsTable.userId, req.user!.id))
+    .orderBy(desc(dailySnapsTable.createdAt))
+    .limit(1);
+  let streak = 0;
+  if (lastSnap.length > 0) {
+    if (lastSnap[0].snapDate === today || lastSnap[0].snapDate === yesterday) {
+      streak = lastSnap[0].streakDay;
+    }
+  }
+
   return res.json({
     id: user.id,
     email: user.email,
@@ -69,6 +85,7 @@ router.get("/profile", authenticate, async (req: AuthRequest, res) => {
     gender: user.gender || "",
     governorate: user.governorate || "",
     profilePhoto: user.profilePhoto || "",
+    streak,
   });
 });
 
@@ -183,6 +200,29 @@ router.get("/my-stats", authenticate, async (req: AuthRequest, res) => {
     streak,
     activeSubscriptions: subs.length,
   });
+});
+
+// ── Suggestions / Complaints ────────────────────────────────────────────────
+router.post("/suggestions", authenticate, async (req: AuthRequest, res) => {
+  const { type, subject, body } = req.body;
+  if (!subject?.trim() || !body?.trim()) return res.status(400).json({ error: "الموضوع والمحتوى مطلوبان" });
+  const validType = ["suggestion", "complaint", "question"].includes(type) ? type : "suggestion";
+  const [row] = await db.insert(suggestionsTable).values({
+    userId: req.user!.id,
+    type: validType,
+    subject: subject.trim(),
+    body: body.trim(),
+  }).returning();
+  return res.status(201).json({ ok: true, id: row.id });
+});
+
+router.get("/suggestions", authenticate, async (req: AuthRequest, res) => {
+  const rows = await db
+    .select()
+    .from(suggestionsTable)
+    .where(eq(suggestionsTable.userId, req.user!.id))
+    .orderBy(desc(suggestionsTable.createdAt));
+  return res.json({ suggestions: rows });
 });
 
 export default router;

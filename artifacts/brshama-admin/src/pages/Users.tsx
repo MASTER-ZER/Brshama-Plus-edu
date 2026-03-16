@@ -2,7 +2,7 @@ import { AdminLayout } from "@/components/AdminLayout";
 import { useAdminHeaders } from "@/hooks/use-admin-auth";
 import { useGetAdminUsers, useBanUser, useUnbanUser, getGetAdminUsersQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { ShieldBan, ShieldCheck, Search, Eye, X, BookOpen, CreditCard, Phone, MapPin, Calendar, GraduationCap, User } from "lucide-react";
+import { ShieldBan, ShieldCheck, Search, Eye, X, BookOpen, CreditCard, Phone, MapPin, Calendar, GraduationCap, User, TrendingUp, Loader2 } from "lucide-react";
 import { useState, useEffect } from "react";
 
 function adminFetch(path: string) {
@@ -211,15 +211,18 @@ export default function Users() {
           <h1 className="text-3xl font-bold text-white">إدارة الطلاب</h1>
           <p className="text-slate-400 text-sm mt-1">{users?.length || 0} طالب مسجل</p>
         </div>
-        <div className="relative">
-          <Search className="absolute right-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
-          <input
-            type="text"
-            placeholder="بحث باسم أو إيميل أو موبايل..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="bg-black/40 border border-white/10 rounded-xl py-2 pr-10 pl-4 text-white placeholder:text-slate-500 text-sm focus:outline-none focus:border-primary/50 w-72"
-          />
+        <div className="flex items-center gap-3">
+          <PromoteGradesButton />
+          <div className="relative">
+            <Search className="absolute right-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+            <input
+              type="text"
+              placeholder="بحث باسم أو إيميل أو موبايل..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="bg-black/40 border border-white/10 rounded-xl py-2 pr-10 pl-4 text-white placeholder:text-slate-500 text-sm focus:outline-none focus:border-primary/50 w-72"
+            />
+          </div>
         </div>
       </div>
 
@@ -293,5 +296,49 @@ export default function Users() {
         </div>
       )}
     </AdminLayout>
+  );
+}
+
+function PromoteGradesButton() {
+  const [loading, setLoading] = useState(false);
+  const [result, setResult] = useState<{ promoted: number; total: number } | null>(null);
+
+  async function handlePromote() {
+    if (!confirm("هل أنت متأكد من ترقية جميع الطلاب للصف التالي؟ هذا الإجراء لا يمكن التراجع عنه.")) return;
+    setLoading(true);
+    setResult(null);
+    try {
+      const token = localStorage.getItem("admin_token") || "";
+      const res = await fetch("/api/admin/promote-grades", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      setResult(data);
+      setTimeout(() => setResult(null), 5000);
+    } catch {
+      alert("حدث خطأ في الترقية");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="relative">
+      <button
+        onClick={handlePromote}
+        disabled={loading}
+        className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold bg-amber-500/20 hover:bg-amber-500/30 text-amber-400 border border-amber-500/30 transition-colors disabled:opacity-50"
+        title="ترقية جميع الطلاب للصف التالي"
+      >
+        {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <TrendingUp className="w-4 h-4" />}
+        ترقية الصفوف
+      </button>
+      {result && (
+        <div className="absolute top-full right-0 mt-2 bg-green-900/90 border border-green-500/30 rounded-xl px-4 py-2 text-sm text-green-300 font-bold whitespace-nowrap z-50">
+          ✓ تمت ترقية {result.promoted} طالب من {result.total}
+        </div>
+      )}
+    </div>
   );
 }

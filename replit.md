@@ -47,7 +47,7 @@ artifacts-monorepo/
 
 ### Student App (Mobile-First PWA)
 - Auth: Register/Login with email+password or Google OAuth
-- Onboarding: Collect fullName, age, grade, semester, phone
+- Onboarding: Collect fullName, age, grade (including "كلية/خريج"), phone — semester removed
 - **Floating Liquid Glass Bottom Navigation** with 5 tabs:
   - الساحة (Feed) — social feed with posts, likes, comments, daily snaps
   - المتصدرين (Leaderboard) — ranked by XP from quizzes + competitions
@@ -69,12 +69,16 @@ artifacts-monorepo/
 
 ### Admin Dashboard (dark theme)
 - Financial stats (revenue today/week/month)
+- **Monthly Financial Reports**: `/financial-reports` — revenue per month with approved/pending/rejected counts
 - User management with ban/unban + ban reason
+- **Grade Promotion**: Button in Users page to auto-promote all students to next grade
 - Pending payment approvals with screenshot viewer
 - Content tree: Grade → Courses → Units → Lessons
 - Lesson editor: YouTube URL, slides, quiz builder
 - Payment methods management
 - **Social Moderation Panel**: View/hide/delete all posts and daily snaps
+- **Suggestions & Complaints**: `/suggestions` — view, reply, and close student messages
+- **Platform Messages**: `/messages` — manage configurable messages shown to students (login/subscribe prompts, vision)
 
 ## Database Schema
 
@@ -95,12 +99,14 @@ artifacts-monorepo/
 - Primary: الصف الرابع through السادس الابتدائي
 - Middle: الصف الأول through الثالث الإعدادي
 - High: الصف الأول through الثالث الثانوي
+- College/Graduate: كلية / خريج (added)
 
 ## API Routes
 
 All routes under `/api`:
 - `/auth/*` - Register, login, logout, me
-- `/student/*` - Onboarding, profile, subscriptions
+- `/student/*` - Onboarding, profile, subscriptions, suggestions (POST/GET)
+- `/platform-messages` - Public admin messages (no auth)
 - `/courses/*` - Browse courses, course detail
 - `/lessons/:id` - Lesson content (requires subscription)
 - `/quizzes/:id` - Quiz data + submission

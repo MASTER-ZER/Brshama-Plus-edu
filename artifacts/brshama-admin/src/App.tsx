@@ -13,6 +13,9 @@ import AdminManagement from "@/pages/AdminManagement";
 import Coupons from "@/pages/Coupons";
 import Settings from "@/pages/Settings";
 import SocialModeration from "@/pages/SocialModeration";
+import Suggestions from "@/pages/Suggestions";
+import PlatformMessages from "@/pages/PlatformMessages";
+import FinancialReports from "@/pages/FinancialReports";
 
 const queryClient = new QueryClient();
 
@@ -30,6 +33,9 @@ function Router() {
       <Route path="/coupons" component={Coupons} />
       <Route path="/settings" component={Settings} />
       <Route path="/social" component={SocialModeration} />
+      <Route path="/suggestions" component={Suggestions} />
+      <Route path="/messages" component={PlatformMessages} />
+      <Route path="/financial-reports" component={FinancialReports} />
     </Switch>
   );
 }

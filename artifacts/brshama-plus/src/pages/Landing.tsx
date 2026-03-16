@@ -68,6 +68,8 @@ export default function Landing() {
   const [platformStats, setPlatformStats] = useState<PlatformStats | null>(null);
 
   useEffect(() => {
+    const token = localStorage.getItem("auth_token");
+    if (token) { setLocation("/home"); return; }
     fetch("/api/stats")
       .then(r => r.json())
       .then(setPlatformStats)

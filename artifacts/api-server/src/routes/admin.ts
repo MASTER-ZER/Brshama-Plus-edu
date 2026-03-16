@@ -4,9 +4,9 @@ import {
   usersTable, coursesTable, unitsTable, lessonsTable, slidesTable,
   quizzesTable, questionsTable, quizAttemptsTable,
   paymentRequestsTable, paymentMethodsTable, subscriptionsTable, couponsTable,
-  telegramRecipientsTable
+  telegramRecipientsTable, suggestionsTable, adminMessagesTable,
 } from "@workspace/db/schema";
-import { eq, and, sql, gte, count, ne, lt } from "drizzle-orm";
+import { eq, and, sql, gte, count, ne, lt, desc } from "drizzle-orm";
 import { authenticate, requireAdmin, AuthRequest } from "../middlewares/authenticate.js";
 import { hashPassword } from "../lib/auth.js";
 import { TG, invalidateTGCache } from "../lib/telegram.js";
@@ -718,6 +718,113 @@ router.delete("/telegram-recipients/:id", async (req, res) => {
   await db.delete(telegramRecipientsTable).where(eq(telegramRecipientsTable.id, id));
   invalidateTGCache();
   return res.json({ success: true });
+});
+
+// ── Admin Messages ────────────────────────────────────────────────────────────
+router.get("/messages", async (_req, res) => {
+  const rows = await db.select().from(adminMessagesTable);
+  return res.json({ messages: rows });
+});
+
+router.put("/messages/:key", async (req, res) => {
+  const key = req.params.key;
+  const { title, body, isActive } = req.body;
+  const [row] = await db
+    .update(adminMessagesTable)
+    .set({ title: title ?? "", body: body ?? "", isActive: isActive !== false, updatedAt: new Date() })
+    .where(eq(adminMessagesTable.key, key))
+    .returning();
+  if (!row) return res.status(404).json({ error: "Message not found" });
+  return res.json({ message: row });
+});
+
+// ── Suggestions / Complaints Admin ───────────────────────────────────────────
+router.get("/suggestions", async (_req, res) => {
+  const rows = await db
+    .select({
+      id: suggestionsTable.id,
+      type: suggestionsTable.type,
+      subject: suggestionsTable.subject,
+      body: suggestionsTable.body,
+      status: suggestionsTable.status,
+      adminReply: suggestionsTable.adminReply,
+      createdAt: suggestionsTable.createdAt,
+      userId: usersTable.id,
+      userName: usersTable.fullName,
+      userEmail: usersTable.email,
+    })
+    .from(suggestionsTable)
+    .leftJoin(usersTable, eq(suggestionsTable.userId, usersTable.id))
+    .orderBy(desc(suggestionsTable.createdAt));
+  return res.json({ suggestions: rows });
+});
+
+router.put("/suggestions/:id", async (req, res) => {
+  const id = parseInt(req.params.id);
+  const { status, adminReply } = req.body;
+  const [row] = await db
+    .update(suggestionsTable)
+    .set({ status: status || "open", adminReply: adminReply || null, updatedAt: new Date() })
+    .where(eq(suggestionsTable.id, id))
+    .returning();
+  return res.json({ suggestion: row });
+});
+
+// ── Grade Promotion ───────────────────────────────────────────────────────────
+const GRADE_PROGRESSION: Record<string, string> = {
+  "الصف الرابع الابتدائي": "الصف الخامس الابتدائي",
+  "الصف الخامس الابتدائي": "الصف السادس الابتدائي",
+  "الصف السادس الابتدائي": "الأول الإعدادي",
+  "الأول الإعدادي": "الثاني الإعدادي",
+  "الثاني الإعدادي": "الثالث الإعدادي",
+  "الثالث الإعدادي": "الأول الثانوي",
+  "الأول الثانوي": "الثاني الثانوي",
+  "الثاني الثانوي": "الثالث الثانوي",
+};
+
+router.post("/promote-grades", async (_req, res) => {
+  try {
+    const students = await db
+      .select({ id: usersTable.id, grade: usersTable.grade })
+      .from(usersTable)
+      .where(eq(usersTable.role, "student"));
+
+    let promoted = 0;
+    for (const s of students) {
+      const nextGrade = s.grade ? GRADE_PROGRESSION[s.grade] : null;
+      if (nextGrade) {
+        await db.update(usersTable).set({ grade: nextGrade }).where(eq(usersTable.id, s.id));
+        promoted++;
+      }
+    }
+    return res.json({ ok: true, promoted, total: students.length });
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: "Server error" });
+  }
+});
+
+// ── Monthly Financial Reports ─────────────────────────────────────────────────
+router.get("/financial-reports", async (_req, res) => {
+  try {
+    const rows = await db
+      .select({
+        month: sql<string>`TO_CHAR(${paymentRequestsTable.createdAt}, 'YYYY-MM')`,
+        total: sql<string>`SUM(${paymentRequestsTable.amount}::numeric)`,
+        count: count(),
+        approved: sql<string>`COUNT(*) FILTER (WHERE ${paymentRequestsTable.status} = 'approved')`,
+        pending: sql<string>`COUNT(*) FILTER (WHERE ${paymentRequestsTable.status} = 'pending')`,
+        rejected: sql<string>`COUNT(*) FILTER (WHERE ${paymentRequestsTable.status} = 'rejected')`,
+      })
+      .from(paymentRequestsTable)
+      .groupBy(sql`TO_CHAR(${paymentRequestsTable.createdAt}, 'YYYY-MM')`)
+      .orderBy(sql`TO_CHAR(${paymentRequestsTable.createdAt}, 'YYYY-MM') DESC`)
+      .limit(24);
+    return res.json({ reports: rows });
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: "Server error" });
+  }
 });
 
 export default router;

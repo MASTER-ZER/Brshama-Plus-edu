@@ -41,7 +41,7 @@ type QuizResult = {
 
 // ─── Post-Exam Analytics ──────────────────────────────────────────────────────
 
-function QuizResultsScreen({ result, quizTitle, onRetry }: { result: QuizResult; quizTitle: string; onRetry: () => void }) {
+function QuizResultsScreen({ result, quizTitle, lessonId, onRetry }: { result: QuizResult; quizTitle: string; lessonId: number; onRetry: () => void }) {
   const [, navigate] = useLocation();
   const score = Math.round(result.score);
   const isPassing = score >= 60;
@@ -126,8 +126,8 @@ function QuizResultsScreen({ result, quizTitle, onRetry }: { result: QuizResult;
             <button onClick={onRetry} className="flex-1 flex items-center justify-center gap-2 bg-white/5 hover:bg-white/10 text-white font-bold py-3 rounded-xl transition-colors border border-white/10">
               <RotateCcw className="w-4 h-4" /> إعادة الامتحان
             </button>
-            <button onClick={() => navigate("/")} className="flex-1 btn-primary py-3 flex items-center justify-center gap-2">
-              <ArrowRight className="w-4 h-4" /> العودة للمنهج
+            <button onClick={() => navigate(`/lessons/${lessonId}`)} className="flex-1 btn-primary py-3 flex items-center justify-center gap-2">
+              <ArrowRight className="w-4 h-4" /> العودة للدرس
             </button>
           </div>
         </div>
@@ -147,12 +147,16 @@ function QuizResultsScreen({ result, quizTitle, onRetry }: { result: QuizResult;
                       : <AlertCircle className="w-5 h-5 text-red-400" />}
                   </div>
                 </div>
-                {!q.correct && (
-                  <div className="space-y-1 mt-2">
-                    <p className="text-xs text-red-400">إجابتك: <span className="font-bold">{q.options[q.selectedIndex]}</span></p>
-                    <p className="text-xs text-green-400">الصحيح: <span className="font-bold">{q.options[q.correctIndex]}</span></p>
-                  </div>
-                )}
+                <div className="space-y-1 mt-2">
+                  {q.correct ? (
+                    <p className="text-xs text-green-400">✓ إجابتك الصحيحة: <span className="font-bold">{q.options[q.correctIndex]}</span></p>
+                  ) : (
+                    <>
+                      <p className="text-xs text-red-400">إجابتك: <span className="font-bold">{q.selectedIndex >= 0 ? q.options[q.selectedIndex] : "لم تجب"}</span></p>
+                      <p className="text-xs text-green-400">الصحيح: <span className="font-bold">{q.options[q.correctIndex]}</span></p>
+                    </>
+                  )}
+                </div>
               </div>
             ))}
           </div>
@@ -316,7 +320,18 @@ export default function LessonPage() {
     setCurrentQuestion(next);
     setQuestionStartTime(Date.now());
     setShowHint(false);
-    setFeedback(null);
+    if (!activeQuiz) { setFeedback(null); return; }
+    const nextQ = activeQuiz.questions[next] as QuizQuestion | undefined;
+    if (nextQ && lockedQuestions.has(nextQ.id)) {
+      const selectedIdx = answers[nextQ.id];
+      const isCorrect = selectedIdx === nextQ.correctIndex;
+      setFeedback({
+        correct: isCorrect,
+        explanation: isCorrect ? (nextQ.correctExplanation || null) : (nextQ.incorrectExplanation || null),
+      });
+    } else {
+      setFeedback(null);
+    }
   };
 
   const startQuiz = () => {
@@ -405,6 +420,7 @@ export default function LessonPage() {
         <QuizResultsScreen
           result={quizResult}
           quizTitle={activeQuiz.title}
+          lessonId={lessonId}
           onRetry={() => { setQuizResult(null); startQuiz(); }}
         />
         <div className="text-center mt-4 pb-8">

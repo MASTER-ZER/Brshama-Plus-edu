@@ -73,6 +73,17 @@ router.post("/request", authenticate, async (req: AuthRequest, res) => {
     });
   }
 
+  // If course price is 0 → auto-enroll for free
+  if (originalPrice === 0) {
+    const [alreadySub] = await db.select().from(subscriptionsTable).where(
+      and(eq(subscriptionsTable.userId, req.user!.id), eq(subscriptionsTable.courseId, parseInt(courseId)))
+    );
+    if (!alreadySub) {
+      await db.insert(subscriptionsTable).values({ userId: req.user!.id, courseId: parseInt(courseId), isActive: true });
+    }
+    return res.status(201).json({ id: -1, freeEnrollment: true, courseName: course.name });
+  }
+
   // If 100% discount → auto-approve as free
   if (discountPercent === 100 && validCouponCode) {
     await db.update(couponsTable).set({ usedCount: (await db.select().from(couponsTable).where(eq(couponsTable.code, validCouponCode)))[0].usedCount + 1 }).where(eq(couponsTable.code, validCouponCode));

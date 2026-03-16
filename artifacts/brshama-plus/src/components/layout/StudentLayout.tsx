@@ -1,9 +1,10 @@
-import { ReactNode, useEffect } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
-import { LogOut, User, ShieldX } from "lucide-react";
+import { LogOut, User, ShieldX, MessageSquarePlus, X, Loader2, CheckCircle } from "lucide-react";
 import { useAuth, useAuthHeaders } from "@/hooks/use-auth";
 import { useGetCurrentUser } from "@workspace/api-client-react";
 import { cn } from "@/lib/utils";
+import { authFetch } from "@/lib/authFetch";
 
 /* ── Rank helper ───────────────────────────────────────────────── */
 function getRank(xp: number): { label: string; cls: string; color: string } {
@@ -189,7 +190,7 @@ export function StudentLayout({ children, hideNav = false }: { children: ReactNo
 
   const profilePhoto = (user as any)?.profilePhoto;
   const xp = (user as any)?.xp ?? 0;
-  const streak = (user as any)?.streak ?? 3;
+  const streak = (user as any)?.streak ?? 0;
   const isBanned = (user as any)?.isBanned ?? false;
   const banReason = (user as any)?.banReason ?? null;
 
@@ -262,6 +263,147 @@ export function StudentLayout({ children, hideNav = false }: { children: ReactNo
       <main className={cn("flex-1 relative z-10", !hideNav && "container mx-auto px-4 pb-16")}>
         {children}
       </main>
+
+      {/* Suggestions floating button */}
+      {!hideNav && <SuggestionsButton />}
     </div>
+  );
+}
+
+/* ── Suggestions / Complaints floating button + modal ──────────────────────── */
+const SUGGESTION_TYPES = [
+  { value: "suggestion", label: "اقتراح", emoji: "💡" },
+  { value: "complaint",  label: "شكوى",   emoji: "😤" },
+  { value: "question",   label: "استفسار", emoji: "❓" },
+];
+
+function SuggestionsButton() {
+  const [open, setOpen] = useState(false);
+  const [type, setType] = useState("suggestion");
+  const [subject, setSubject] = useState("");
+  const [body, setBody] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [done, setDone] = useState(false);
+
+  const BASE = import.meta.env.BASE_URL?.replace(/\/$/, "");
+
+  const submit = async () => {
+    if (!subject.trim() || !body.trim()) return;
+    setLoading(true);
+    try {
+      await authFetch(`${BASE}/api/student/suggestions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type, subject: subject.trim(), body: body.trim() }),
+      });
+      setDone(true);
+      setTimeout(() => { setDone(false); setOpen(false); setSubject(""); setBody(""); setType("suggestion"); }, 2000);
+    } catch {
+      alert("حدث خطأ، حاول مرة أخرى");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <>
+      {/* Floating button */}
+      <button
+        onClick={() => setOpen(true)}
+        className="fixed bottom-20 left-4 z-50 w-12 h-12 rounded-full flex items-center justify-center shadow-lg transition-all hover:scale-110 active:scale-95"
+        style={{
+          background: "linear-gradient(135deg, #7c3aed, #ec4899)",
+          boxShadow: "0 4px 20px rgba(124,58,237,0.5)",
+        }}
+        title="اقتراح / شكوى"
+      >
+        <MessageSquarePlus className="w-5 h-5 text-white" />
+      </button>
+
+      {/* Modal */}
+      {open && (
+        <div
+          className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-4"
+          style={{ background: "rgba(0,0,0,0.7)", backdropFilter: "blur(8px)" }}
+          onClick={() => setOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl p-6 space-y-4"
+            style={{
+              background: "linear-gradient(135deg, rgba(12,10,35,0.98), rgba(20,15,50,0.98))",
+              border: "1px solid rgba(255,255,255,0.1)",
+              boxShadow: "0 20px 60px rgba(0,0,0,0.6)",
+            }}
+            onClick={e => e.stopPropagation()}
+          >
+            {done ? (
+              <div className="text-center py-8 space-y-3">
+                <CheckCircle className="w-14 h-14 text-green-400 mx-auto" />
+                <p className="text-white font-black text-xl">تم الإرسال!</p>
+                <p className="text-white/50 text-sm">شكراً، سنراجع رسالتك قريباً</p>
+              </div>
+            ) : (
+              <>
+                <div className="flex items-center justify-between">
+                  <h3 className="text-white font-black text-lg">راسلنا 💬</h3>
+                  <button onClick={() => setOpen(false)} className="text-white/30 hover:text-white/70 transition-colors">
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                {/* Type selector */}
+                <div className="flex gap-2">
+                  {SUGGESTION_TYPES.map(t => (
+                    <button
+                      key={t.value}
+                      onClick={() => setType(t.value)}
+                      className="flex-1 py-2.5 rounded-xl text-sm font-black transition-all"
+                      style={{
+                        background: type === t.value ? "rgba(124,58,237,0.3)" : "rgba(255,255,255,0.05)",
+                        border: `1.5px solid ${type === t.value ? "rgba(124,58,237,0.7)" : "rgba(255,255,255,0.08)"}`,
+                        color: type === t.value ? "#c4b5fd" : "rgba(255,255,255,0.4)",
+                      }}
+                    >
+                      {t.emoji} {t.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Subject */}
+                <input
+                  value={subject}
+                  onChange={e => setSubject(e.target.value)}
+                  placeholder="الموضوع..."
+                  className="w-full rounded-xl px-4 py-3 text-sm text-white placeholder-white/30 focus:outline-none"
+                  style={{ background: "rgba(255,255,255,0.07)", border: "1px solid rgba(255,255,255,0.1)" }}
+                />
+
+                {/* Body */}
+                <textarea
+                  value={body}
+                  onChange={e => setBody(e.target.value)}
+                  placeholder="اكتب رسالتك هنا..."
+                  rows={4}
+                  className="w-full rounded-xl px-4 py-3 text-sm text-white placeholder-white/30 focus:outline-none resize-none"
+                  style={{ background: "rgba(255,255,255,0.07)", border: "1px solid rgba(255,255,255,0.1)" }}
+                />
+
+                <button
+                  onClick={submit}
+                  disabled={!subject.trim() || !body.trim() || loading}
+                  className="w-full py-3.5 rounded-2xl font-black text-white flex items-center justify-center gap-2 transition-all disabled:opacity-40"
+                  style={{
+                    background: "linear-gradient(135deg, #7c3aed, #ec4899)",
+                    boxShadow: "0 4px 20px rgba(124,58,237,0.4)",
+                  }}
+                >
+                  {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : "إرسال 🚀"}
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </>
   );
 }

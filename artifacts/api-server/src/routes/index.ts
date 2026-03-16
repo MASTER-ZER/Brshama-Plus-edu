@@ -15,7 +15,7 @@ import aiRouter from "./ai.js";
 import socialRouter from "./social.js";
 import leaderboardRouter from "./leaderboard.js";
 import { db } from "@workspace/db";
-import { usersTable, coursesTable, competitionsTable } from "@workspace/db/schema";
+import { usersTable, coursesTable, competitionsTable, adminMessagesTable } from "@workspace/db/schema";
 import { count, eq } from "drizzle-orm";
 
 const router: IRouter = Router();
@@ -33,6 +33,18 @@ router.get("/stats", async (_req, res) => {
     });
   } catch {
     return res.json({ students: 0, courses: 0, competitions: 0 });
+  }
+});
+
+// ── Public admin messages (no auth required) ─────────────────────────────────
+router.get("/platform-messages", async (_req, res) => {
+  try {
+    const rows = await db.select().from(adminMessagesTable).where(eq(adminMessagesTable.isActive, true));
+    const map: Record<string, any> = {};
+    rows.forEach(r => { map[r.key] = r; });
+    return res.json({ messages: map });
+  } catch {
+    return res.json({ messages: {} });
   }
 });
 

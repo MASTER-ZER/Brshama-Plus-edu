@@ -19,6 +19,7 @@ const BASE_GRADES = [
   { value: "الأول الثانوي",         tracks: [] },
   { value: "الثاني الثانوي",        tracks: ["علمي", "أدبي"] },
   { value: "الثالث الثانوي",        tracks: ["علمي رياضة", "علمي علوم", "أدبي"] },
+  { value: "كلية / خريج",            tracks: [] },
 ];
 
 const GOVERNORATES = [
@@ -45,7 +46,6 @@ const schema = z.object({
   governorate: z.string().min(1, "يرجى اختيار المحافظة"),
   phone:       z.string().min(11, "رقم الهاتف 11 رقم").max(11, "رقم الهاتف 11 رقم"),
   grade:       z.string().min(1, "يرجى اختيار الصف"),
-  semester:    z.enum(["first", "second"]),
 });
 
 type FormData = z.infer<typeof schema>;
@@ -158,7 +158,7 @@ export default function Onboarding() {
 
   const { register, handleSubmit, control, setValue, watch, trigger, formState: { errors } } = useForm<FormData>({
     resolver: zodResolver(schema),
-    defaultValues: { semester: "first" },
+    defaultValues: {},
     mode: "onTouched",
   });
 
@@ -200,7 +200,7 @@ export default function Onboarding() {
     try {
       const birthYear = data.birthDate ? new Date(data.birthDate).getFullYear() : currentYear;
       const age = currentYear - birthYear;
-      await completeMutation.mutateAsync({ data: { ...data, age } });
+      await completeMutation.mutateAsync({ data: { ...data, semester: "" as any, age } });
       setLocation("/home");
     } catch {
       alert("حدث خطأ في تحديث البيانات");
@@ -411,30 +411,6 @@ export default function Onboarding() {
                       </AnimatePresence>
                     </Field>
 
-                    {/* Semester */}
-                    <Field label="الفصل الدراسي">
-                      <div className="grid grid-cols-2 gap-3">
-                        {[
-                          { v: "first",  l: "التيرم الأول",  emoji: "📘" },
-                          { v: "second", l: "التيرم الثاني", emoji: "📗" },
-                        ].map(({ v, l, emoji }) => {
-                          const { ref, ...rest } = register("semester");
-                          return (
-                            <label key={v}
-                              className="flex items-center justify-center gap-2 py-3.5 rounded-2xl font-black text-sm cursor-pointer transition-all duration-200"
-                              style={{
-                                background: watch("semester") === v ? "linear-gradient(135deg,rgba(124,58,237,0.2),rgba(59,130,246,0.15))" : "rgba(255,255,255,0.04)",
-                                border: `1.5px solid ${watch("semester") === v ? "rgba(124,58,237,0.6)" : "rgba(255,255,255,0.09)"}`,
-                                color: watch("semester") === v ? "#c4b5fd" : "rgba(255,255,255,0.4)",
-                              }}
-                            >
-                              <input type="radio" value={v} ref={ref} {...rest} className="sr-only" />
-                              <span>{emoji}</span> {l}
-                            </label>
-                          );
-                        })}
-                      </div>
-                    </Field>
 
                     {/* Action buttons */}
                     <div className="flex gap-3 mt-2">
