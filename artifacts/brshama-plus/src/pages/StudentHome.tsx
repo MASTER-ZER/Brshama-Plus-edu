@@ -10,11 +10,11 @@ import {
 } from "lucide-react";
 import { useGetCourses } from "@workspace/api-client-react";
 import { useAuth, useAuthHeaders } from "@/hooks/use-auth";
-import { StudentLayout } from "@/components/layout/StudentLayout";
+import { StudentLayout, useTabContext } from "@/components/layout/StudentLayout";
 import { formatEGP, cn } from "@/lib/utils";
 import { usePWAInstall } from "@/hooks/use-pwa-install";
 import { PWAInstallModal } from "@/components/PWAInstallModal";
-import { BottomNav, type BottomTab } from "@/components/layout/BottomNav";
+import { type BottomTab } from "@/components/layout/BottomNav";
 import { FeedTab } from "./tabs/FeedTab";
 import { LeaderboardTab } from "./tabs/LeaderboardTab";
 import { CommunityTab } from "./tabs/CommunityTab";
@@ -84,61 +84,42 @@ const POWER_THEMES = [
 export default function StudentHome() {
   const { user, setUser } = useAuth();
   const headers = useAuthHeaders();
-  const [activeTab, setActiveTab] = useState<BottomTab>("feed");
+  const { activeTab } = useTabContext();
 
   const { data: courses, isLoading: coursesLoading } = useGetCourses(
     { grade: user?.grade || undefined },
     { ...headers, query: { enabled: !!user, queryKey: ["courses", user?.grade] } }
   );
 
-  // Fetch streak for bottom nav badge
-  const [streak, setStreak] = useState(0);
-  useEffect(() => {
-    if (!user) return;
-    const token = localStorage.getItem("auth_token");
-    fetch(`${import.meta.env.BASE_URL.replace(/\/$/, "")}/api/student/my-stats`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    })
-      .then(r => r.json())
-      .then(d => { if (d.streak) setStreak(d.streak); })
-      .catch(() => {});
-  }, [user]);
-
   return (
     <StudentLayout>
-      {/* ── Main scrollable content ── */}
-      <div className="pb-28">
-        <AnimatePresence mode="wait">
-          {activeTab === "feed" && (
-            <motion.div key="feed" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }} transition={{ duration: 0.22 }}>
-              <FeedTab />
-            </motion.div>
-          )}
-          {activeTab === "leaderboard" && (
-            <motion.div key="leaderboard" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }} transition={{ duration: 0.22 }}>
-              <LeaderboardTab />
-            </motion.div>
-          )}
-          {activeTab === "profile" && (
-            <motion.div key="profile" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }} transition={{ duration: 0.22 }}>
-              <ProfileHomeTab user={user} headers={headers} setUser={setUser} courses={courses} coursesLoading={coursesLoading} />
-            </motion.div>
-          )}
-          {activeTab === "community" && (
-            <motion.div key="community" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }} transition={{ duration: 0.22 }}>
-              <CommunityTab />
-            </motion.div>
-          )}
-          {activeTab === "competitions" && (
-            <motion.div key="competitions" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }} transition={{ duration: 0.22 }}>
-              <CompetitionsTab />
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
-
-      {/* ── Bottom Nav ── */}
-      <BottomNav active={activeTab} onChange={setActiveTab} streak={streak} />
+      <AnimatePresence mode="wait">
+        {activeTab === "feed" && (
+          <motion.div key="feed" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }} transition={{ duration: 0.22 }}>
+            <FeedTab />
+          </motion.div>
+        )}
+        {activeTab === "leaderboard" && (
+          <motion.div key="leaderboard" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }} transition={{ duration: 0.22 }}>
+            <LeaderboardTab />
+          </motion.div>
+        )}
+        {activeTab === "profile" && (
+          <motion.div key="profile" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }} transition={{ duration: 0.22 }}>
+            <ProfileHomeTab user={user} headers={headers} setUser={setUser} courses={courses} coursesLoading={coursesLoading} />
+          </motion.div>
+        )}
+        {activeTab === "community" && (
+          <motion.div key="community" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }} transition={{ duration: 0.22 }}>
+            <CommunityTab />
+          </motion.div>
+        )}
+        {activeTab === "competitions" && (
+          <motion.div key="competitions" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }} transition={{ duration: 0.22 }}>
+            <CompetitionsTab />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </StudentLayout>
   );
 }

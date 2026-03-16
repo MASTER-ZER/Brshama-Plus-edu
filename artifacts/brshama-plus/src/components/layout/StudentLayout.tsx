@@ -1,10 +1,16 @@
-import { ReactNode, useEffect, useState } from "react";
+import { ReactNode, createContext, useContext, useEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { LogOut, User, ShieldX, MessageSquarePlus, X, Loader2, CheckCircle } from "lucide-react";
 import { useAuth, useAuthHeaders } from "@/hooks/use-auth";
 import { useGetCurrentUser } from "@workspace/api-client-react";
 import { cn } from "@/lib/utils";
 import { authFetch } from "@/lib/authFetch";
+import { BottomNav, type BottomTab } from "@/components/layout/BottomNav";
+
+/* ── Tab Context ───────────────────────────────────────────────── */
+interface TabCtx { activeTab: BottomTab; setActiveTab: (t: BottomTab) => void; }
+const TabContext = createContext<TabCtx>({ activeTab: "feed", setActiveTab: () => {} });
+export function useTabContext() { return useContext(TabContext); }
 
 /* ── Rank helper ───────────────────────────────────────────────── */
 function getRank(xp: number): { label: string; cls: string; color: string } {
@@ -153,9 +159,22 @@ function BanScreen({ reason }: { reason?: string | null }) {
 
 /* ── Main Layout ───────────────────────────────────────────────── */
 export function StudentLayout({ children, hideNav = false }: { children: ReactNode; hideNav?: boolean }) {
-  const [, setLocation] = useLocation();
+  const [location, setLocation] = useLocation();
   const { token, logout, setUser } = useAuth();
   const headers = useAuthHeaders();
+
+  /* Tab state – persisted so it survives page navigation */
+  const [activeTab, setActiveTabState] = useState<BottomTab>(
+    () => (sessionStorage.getItem("activeTab") as BottomTab) || "feed"
+  );
+  const setActiveTab = (t: BottomTab) => {
+    sessionStorage.setItem("activeTab", t);
+    setActiveTabState(t);
+    if (!location.startsWith("/home")) setLocation("/home");
+  };
+
+  /* Streak for BottomNav badge */
+  const [streak, setStreak] = useState(0);
 
   const { data: user, isLoading, isError } = useGetCurrentUser({
     query: { enabled: !!token, retry: false },
@@ -167,11 +186,21 @@ export function StudentLayout({ children, hideNav = false }: { children: ReactNo
     if (user) {
       setUser(user);
       const banned = (user as any).isBanned;
-      if (!banned && !user.onboardingCompleted && window.location.pathname !== "/onboarding") {
+      if (!banned && !user.onboardingCompleted && window.location.pathname.indexOf("/onboarding") === -1) {
         setLocation("/onboarding");
       }
     }
   }, [user, isError, token, isLoading, setLocation, logout, setUser]);
+
+  useEffect(() => {
+    if (!token) return;
+    const t = localStorage.getItem("auth_token");
+    const BASE = import.meta.env.BASE_URL?.replace(/\/$/, "");
+    fetch(`${BASE}/api/student/my-stats`, { headers: t ? { Authorization: `Bearer ${t}` } : {} })
+      .then(r => r.json())
+      .then(d => { if (d.streak) setStreak(d.streak); })
+      .catch(() => {});
+  }, [token]);
 
   if (isLoading && token) {
     return (
@@ -190,83 +219,90 @@ export function StudentLayout({ children, hideNav = false }: { children: ReactNo
 
   const profilePhoto = (user as any)?.profilePhoto;
   const xp = (user as any)?.xp ?? 0;
-  const streak = (user as any)?.streak ?? 0;
   const isBanned = (user as any)?.isBanned ?? false;
   const banReason = (user as any)?.banReason ?? null;
+  const userStreak = (user as any)?.streak ?? streak;
 
   if (isBanned) {
     return <BanScreen reason={banReason} />;
   }
 
   return (
-    <div className="min-h-screen relative flex flex-col font-sans" dir="rtl">
-      <MeshBackground />
+    <TabContext.Provider value={{ activeTab, setActiveTab }}>
+      <div className="min-h-screen relative flex flex-col font-sans" dir="rtl">
+        <MeshBackground />
 
-      {!hideNav && (
-        <header className="sticky top-0 z-40 mx-3 mt-3 mb-4">
-          <div
-            className="flex items-center justify-between px-5 py-3 rounded-[28px]"
-            style={{
-              background: "rgba(255,255,255,0.04)",
-              backdropFilter: "blur(32px) saturate(180%)",
-              WebkitBackdropFilter: "blur(32px) saturate(180%)",
-              border: "1px solid rgba(255,255,255,0.10)",
-              boxShadow: "0 8px 32px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.06)",
-            }}
-          >
-            {/* Logo */}
-            <Link href="/home" className="flex items-center gap-2.5 group">
-              <div className="relative">
-                <div className="absolute inset-0 rounded-full bg-primary/40 blur-md group-hover:blur-lg transition-all" />
-                <img
-                  src={`${import.meta.env.BASE_URL}images/logo.png`}
-                  alt="Logo"
-                  className="w-9 h-9 relative z-10 group-hover:scale-110 transition-transform"
-                />
+        {!hideNav && (
+          <header className="sticky top-0 z-40 mx-3 mt-3 mb-4">
+            <div
+              className="flex items-center justify-between px-5 py-3 rounded-[28px]"
+              style={{
+                background: "rgba(255,255,255,0.04)",
+                backdropFilter: "blur(32px) saturate(180%)",
+                WebkitBackdropFilter: "blur(32px) saturate(180%)",
+                border: "1px solid rgba(255,255,255,0.10)",
+                boxShadow: "0 8px 32px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.06)",
+              }}
+            >
+              {/* Logo */}
+              <Link href="/home" className="flex items-center gap-2.5 group">
+                <div className="relative">
+                  <div className="absolute inset-0 rounded-full bg-primary/40 blur-md group-hover:blur-lg transition-all" />
+                  <img
+                    src={`${import.meta.env.BASE_URL}images/logo.png`}
+                    alt="Logo"
+                    className="w-9 h-9 relative z-10 group-hover:scale-110 transition-transform"
+                  />
+                </div>
+                <span className="text-lg font-black hidden sm:block"
+                  style={{
+                    background: "linear-gradient(135deg, #fff 0%, #a78bfa 50%, #00d4ff 100%)",
+                    WebkitBackgroundClip: "text",
+                    WebkitTextFillColor: "transparent",
+                    backgroundClip: "text",
+                  }}
+                >
+                  برشامة بلس
+                </span>
+              </Link>
+
+              {/* Right actions */}
+              <div className="flex items-center gap-3">
+                <StreakBadge streak={userStreak} />
+
+                <div className="w-px h-6 bg-white/10" />
+
+                <div className="hidden sm:flex flex-col items-end">
+                  <span className="text-sm font-black text-white leading-tight">{user?.fullName || "طالب"}</span>
+                  <span className="text-[10px] text-white/40">{user?.grade || ""}</span>
+                </div>
+
+                <RankAvatar photoUrl={profilePhoto} xp={xp} />
+
+                <button
+                  onClick={logout}
+                  className="p-2 text-white/30 hover:text-red-400 transition-colors rounded-xl hover:bg-red-500/10"
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
               </div>
-              <span className="text-lg font-black hidden sm:block"
-                style={{
-                  background: "linear-gradient(135deg, #fff 0%, #a78bfa 50%, #00d4ff 100%)",
-                  WebkitBackgroundClip: "text",
-                  WebkitTextFillColor: "transparent",
-                  backgroundClip: "text",
-                }}
-              >
-                برشامة بلس
-              </span>
-            </Link>
-
-            {/* Right actions */}
-            <div className="flex items-center gap-3">
-              <StreakBadge streak={streak} />
-
-              <div className="w-px h-6 bg-white/10" />
-
-              <div className="hidden sm:flex flex-col items-end">
-                <span className="text-sm font-black text-white leading-tight">{user?.fullName || "طالب"}</span>
-                <span className="text-[10px] text-white/40">{user?.grade || ""}</span>
-              </div>
-
-              <RankAvatar photoUrl={profilePhoto} xp={xp} />
-
-              <button
-                onClick={logout}
-                className="p-2 text-white/30 hover:text-red-400 transition-colors rounded-xl hover:bg-red-500/10"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
             </div>
-          </div>
-        </header>
-      )}
+          </header>
+        )}
 
-      <main className={cn("flex-1 relative z-10", !hideNav && "container mx-auto px-4 pb-16")}>
-        {children}
-      </main>
+        <main className={cn("flex-1 relative z-10", !hideNav && "container mx-auto px-4 pb-28")}>
+          {children}
+        </main>
 
-      {/* Suggestions floating button */}
-      {!hideNav && <SuggestionsButton />}
-    </div>
+        {/* ── Persistent Bottom Nav (all student pages) ── */}
+        {!hideNav && (
+          <BottomNav active={activeTab} onChange={setActiveTab} streak={userStreak} />
+        )}
+
+        {/* Suggestions floating button */}
+        {!hideNav && <SuggestionsButton />}
+      </div>
+    </TabContext.Provider>
   );
 }
 
