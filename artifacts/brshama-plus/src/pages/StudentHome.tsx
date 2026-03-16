@@ -88,14 +88,17 @@ export default function StudentHome() {
 
   const { data: courses, isLoading: coursesLoading } = useGetCourses(
     { grade: user?.grade || undefined },
-    { ...headers, query: { enabled: !!user } }
+    { ...headers, query: { enabled: !!user, queryKey: ["courses", user?.grade] } }
   );
 
   // Fetch streak for bottom nav badge
   const [streak, setStreak] = useState(0);
   useEffect(() => {
     if (!user) return;
-    fetch(`${import.meta.env.BASE_URL.replace(/\/$/, "")}/api/student/my-stats`, { headers })
+    const token = localStorage.getItem("auth_token");
+    fetch(`${import.meta.env.BASE_URL.replace(/\/$/, "")}/api/student/my-stats`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    })
       .then(r => r.json())
       .then(d => { if (d.streak) setStreak(d.streak); })
       .catch(() => {});
@@ -564,13 +567,23 @@ type MyStats = {
   streak: number; activeSubscriptions: number;
 };
 
+const EGYPTIAN_GOVERNORATES_PROFILE = [
+  "القاهرة","الجيزة","الإسكندرية","الدقهلية","البحيرة","الفيوم","الغربية",
+  "الإسماعيلية","المنوفية","المنيا","القليوبية","الوادي الجديد","السويس",
+  "أسوان","أسيوط","بني سويف","بورسعيد","دمياط","الشرقية","جنوب سيناء",
+  "كفر الشيخ","مطروح","الأقصر","قنا","شمال سيناء","سوهاج","البحر الأحمر",
+];
+
 function ProfileTab({ user, headers, setUser }: { user: any; headers: any; setUser: any }) {
+  const { logout } = useAuth();
   const { isInstallable, isInstalled, showModal, install, dismiss } = usePWAInstall();
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [photoUploading, setPhotoUploading] = useState(false);
   const [profilePhoto, setProfilePhoto] = useState<string | null>(user?.profilePhoto || null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [photoMode, setPhotoMode] = useState<"idle" | "choose">("idle");
+  const fileInputRef   = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
 
   const [myStats, setMyStats] = useState<MyStats | null>(null);
 
@@ -583,14 +596,15 @@ function ProfileTab({ user, headers, setUser }: { user: any; headers: any; setUs
   }, []);
 
   const [form, setForm] = useState({
-    fullName: user?.fullName || "",
-    phone: user?.phone || "",
-    gender: user?.gender || "male",
+    fullName:    user?.fullName    || "",
+    phone:       user?.phone       || "",
+    gender:      user?.gender      || "male",
     governorate: user?.governorate || "",
   });
 
-  const handlePhotoUpload = async (file: File) => {
+  const uploadPhoto = async (file: File) => {
     setPhotoUploading(true);
+    setPhotoMode("idle");
     try {
       const formData = new FormData();
       formData.append("photo", file);
@@ -601,19 +615,15 @@ function ProfileTab({ user, headers, setUser }: { user: any; headers: any; setUs
         body: formData,
       });
       let data: { profilePhoto?: string; message?: string; error?: string } = {};
-      try { data = await res.json(); } catch { /* not JSON */ }
+      try { data = await res.json(); } catch { /**/ }
       if (res.ok && data.profilePhoto) {
         setProfilePhoto(data.profilePhoto);
         setUser({ ...user, profilePhoto: data.profilePhoto });
       } else {
         alert(`فشل رفع الصورة: ${data.message || data.error || `خطأ ${res.status}`}`);
       }
-    } catch (err) {
-      console.error("Photo upload error:", err);
-      alert("فشل رفع الصورة: تعذّر الاتصال بالخادم");
-    } finally {
-      setPhotoUploading(false);
-    }
+    } catch { alert("فشل رفع الصورة: تعذّر الاتصال بالخادم"); }
+    finally { setPhotoUploading(false); }
   };
 
   const handleSave = async () => {
@@ -632,178 +642,236 @@ function ProfileTab({ user, headers, setUser }: { user: any; headers: any; setUs
     finally { setSaving(false); }
   };
 
-  const level    = myStats?.level    ?? 1;
-  const levelXP  = myStats?.xpInLevel  ?? 0;
-  const maxXP    = myStats?.xpPerLevel  ?? 200;
+  const level   = myStats?.level      ?? 1;
+  const levelXP = myStats?.xpInLevel  ?? 0;
+  const maxXP   = myStats?.xpPerLevel ?? 200;
+
+  /* Weekly streak dots (last 7 days placeholder) */
+  const weekDays  = ["أح", "إث", "ث", "أر", "خ", "ج", "س"];
+  const todayIdx  = new Date().getDay();
+  const streakVal = myStats?.streak ?? 0;
 
   return (
-    <div className="max-w-xl mx-auto space-y-5">
+    <div className="max-w-xl mx-auto space-y-4">
 
       {/* ── Hero Profile Card ── */}
-      <div
-        className="relative rounded-[28px] overflow-hidden"
-        style={{ border: "1px solid rgba(139,92,246,0.25)", background: "rgba(139,92,246,0.06)", boxShadow: "0 0 40px rgba(139,92,246,0.12)" }}
-      >
-        <div className="absolute -top-12 -left-12 w-48 h-48 rounded-full bg-purple-600/15 blur-3xl pointer-events-none" />
-        <div className="absolute -bottom-8 -right-8 w-40 h-40 rounded-full bg-pink-500/10 blur-2xl pointer-events-none" />
+      <div className="relative rounded-[28px] overflow-hidden"
+        style={{ border: "1px solid rgba(139,92,246,0.3)", background: "rgba(139,92,246,0.06)", boxShadow: "0 0 50px rgba(139,92,246,0.14)" }}>
+        <div className="absolute -top-16 -left-16 w-56 h-56 rounded-full bg-purple-600/15 blur-3xl pointer-events-none" />
+        <div className="absolute -bottom-10 -right-10 w-44 h-44 rounded-full bg-pink-500/10 blur-2xl pointer-events-none" />
 
-        <div className="relative p-6">
-          <div className="flex items-center gap-5 mb-6">
-            {/* Avatar with upload */}
-            <div className="relative cursor-pointer group" onClick={() => fileInputRef.current?.click()}>
-              <div
-                className="w-22 h-22 rounded-2xl overflow-hidden"
-                style={{
-                  width: "88px", height: "88px",
-                  border: "2px solid rgba(139,92,246,0.6)",
-                  boxShadow: "0 0 20px rgba(139,92,246,0.4), 0 0 40px rgba(139,92,246,0.2)",
-                }}
-              >
+        <div className="relative p-5">
+          <div className="flex items-start gap-4 mb-5">
+            {/* Avatar + photo actions */}
+            <div className="relative shrink-0">
+              <div className="w-24 h-24 rounded-2xl overflow-hidden"
+                style={{ border: "2.5px solid rgba(139,92,246,0.7)", boxShadow: "0 0 24px rgba(139,92,246,0.45),0 0 48px rgba(139,92,246,0.2)" }}>
                 {profilePhoto ? (
-                  <img src={profilePhoto} alt="صورة الملف الشخصي" className="w-full h-full object-cover" />
+                  <img src={profilePhoto} alt="الصورة الشخصية" className="w-full h-full object-cover" />
                 ) : (
-                  <div className="w-full h-full flex items-center justify-center text-3xl font-black"
-                    style={{ background: "linear-gradient(135deg, #7c3aed, #ec4899)" }}>
+                  <div className="w-full h-full flex items-center justify-center text-4xl font-black"
+                    style={{ background: "linear-gradient(135deg,#7c3aed,#ec4899)" }}>
                     {user?.fullName?.[0] || "؟"}
                   </div>
                 )}
               </div>
-              {/* Upload overlay */}
-              <div className="absolute inset-0 bg-black/60 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity rounded-2xl">
-                {photoUploading ? <Loader2 className="w-5 h-5 text-white animate-spin" /> : <Camera className="w-5 h-5 text-white" />}
-              </div>
+
               {/* Level badge */}
               <div className="absolute -bottom-2 -right-2 w-8 h-8 rounded-full flex items-center justify-center text-xs font-black text-white border-2 border-black"
-                style={{ background: "linear-gradient(135deg, #fbbf24, #f59e0b)", boxShadow: "0 0 10px rgba(251,191,36,0.5)" }}>
+                style={{ background: "linear-gradient(135deg,#fbbf24,#f97316)", boxShadow: "0 0 12px rgba(251,191,36,0.6)" }}>
                 {level}
               </div>
-              <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={e => e.target.files?.[0] && handlePhotoUpload(e.target.files[0])} />
+
+              {photoUploading && (
+                <div className="absolute inset-0 bg-black/60 flex items-center justify-center rounded-2xl">
+                  <Loader2 className="w-6 h-6 text-white animate-spin" />
+                </div>
+              )}
             </div>
 
-            <div className="flex-1">
-              <h3 className="text-xl font-black text-white">{user?.fullName || "الطالب"}</h3>
-              <p className="text-white/40 text-xs mb-3">{user?.email}</p>
-              <div className="flex flex-wrap gap-2">
-                <span className="bg-purple-500/20 text-purple-300 text-xs px-3 py-1 rounded-full border border-purple-500/30 font-black">{user?.grade || "غير محدد"}</span>
+            {/* Name + info */}
+            <div className="flex-1 min-w-0 pt-1">
+              <h3 className="text-xl font-black text-white leading-tight truncate">{user?.fullName || "الطالب"}</h3>
+              <p className="text-white/35 text-xs mb-2 truncate">{user?.email}</p>
+              <div className="flex flex-wrap gap-1.5">
+                {user?.grade && (
+                  <span className="bg-purple-500/18 text-purple-300 text-[11px] px-2.5 py-1 rounded-full border border-purple-500/30 font-black">🎓 {user.grade}</span>
+                )}
                 {user?.governorate && (
-                  <span className="bg-white/8 text-white/50 text-xs px-3 py-1 rounded-full font-bold">📍 {user.governorate}</span>
+                  <span className="bg-white/6 text-white/45 text-[11px] px-2.5 py-1 rounded-full font-bold">📍 {user.governorate}</span>
+                )}
+                {user?.gender && (
+                  <span className="bg-white/6 text-white/45 text-[11px] px-2.5 py-1 rounded-full font-bold">
+                    {user.gender === "male" ? "👦 ذكر" : "👧 أنثى"}
+                  </span>
                 )}
               </div>
             </div>
           </div>
 
-          {/* XP Bar */}
-          <div className="mb-2 flex items-center justify-between text-xs">
-            <span className="text-white/50 flex items-center gap-1.5"><Zap className="w-3 h-3 text-amber-400" /> المستوى {level} · {myStats?.totalXP ?? 0} XP إجمالي</span>
-            <span className="text-amber-400 font-black">{levelXP} / {maxXP} XP</span>
-          </div>
-          <div className="h-3 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.07)" }}>
-            <motion.div
-              className="h-full rounded-full relative"
-              initial={{ width: 0 }}
-              animate={{ width: `${(levelXP / maxXP) * 100}%` }}
-              transition={{ duration: 1.2, delay: 0.3, ease: "easeOut" }}
-              style={{ background: "linear-gradient(90deg, #fbbf24, #f97316)", boxShadow: "0 0 8px #fbbf24" }}
+          {/* Photo action buttons */}
+          <div className="flex gap-2 mb-5">
+            <button
+              onClick={() => cameraInputRef.current?.click()}
+              className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl font-black text-xs text-white transition-all active:scale-95"
+              style={{ background: "linear-gradient(135deg,rgba(124,58,237,0.25),rgba(236,72,153,0.15))", border: "1px solid rgba(124,58,237,0.35)" }}
             >
-              <div className="absolute inset-0 bg-white/20 animate-pulse rounded-full" />
+              <Camera className="w-3.5 h-3.5" /> التقط صورة
+            </button>
+            <button
+              onClick={() => fileInputRef.current?.click()}
+              className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl font-black text-xs text-white transition-all active:scale-95"
+              style={{ background: "rgba(255,255,255,0.07)", border: "1px solid rgba(255,255,255,0.1)" }}
+            >
+              <Download className="w-3.5 h-3.5 rotate-180" /> ارفع صورة
+            </button>
+          </div>
+
+          {/* Hidden inputs */}
+          <input ref={cameraInputRef} type="file" accept="image/*" capture="user" className="hidden" onChange={e => e.target.files?.[0] && uploadPhoto(e.target.files[0])} />
+          <input ref={fileInputRef}   type="file" accept="image/*"                className="hidden" onChange={e => e.target.files?.[0] && uploadPhoto(e.target.files[0])} />
+
+          {/* XP Bar */}
+          <div className="mb-1.5 flex items-center justify-between text-xs">
+            <span className="text-white/45 flex items-center gap-1"><Zap className="w-3 h-3 text-amber-400" /> المستوى {level} · {myStats?.totalXP ?? 0} XP</span>
+            <span className="text-amber-400 font-black">{levelXP}/{maxXP}</span>
+          </div>
+          <div className="h-2.5 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.07)" }}>
+            <motion.div
+              className="h-full rounded-full relative overflow-hidden"
+              initial={{ width: 0 }}
+              animate={{ width: `${Math.min((levelXP / maxXP) * 100, 100)}%` }}
+              transition={{ duration: 1.3, delay: 0.2, ease: "easeOut" }}
+              style={{ background: "linear-gradient(90deg,#fbbf24,#f97316)", boxShadow: "0 0 8px #fbbf24" }}
+            >
+              <div className="absolute inset-0 bg-white/20 animate-pulse" />
             </motion.div>
           </div>
-          <p className="text-white/25 text-[10px] mt-1 text-left">{maxXP - levelXP} XP للمستوى التالي</p>
+          <p className="text-white/20 text-[10px] mt-1">{maxXP - levelXP} XP للمستوى التالي</p>
         </div>
       </div>
 
-      {/* ── Stats Row — real data ── */}
-      <div className="grid grid-cols-3 gap-3">
+      {/* ── Weekly Streak Calendar ── */}
+      <div className="rounded-3xl p-4" style={{ background: "rgba(255,107,0,0.06)", border: "1px solid rgba(255,107,0,0.2)" }}>
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-2">
+            <span className="text-xl">🔥</span>
+            <div>
+              <p className="text-white font-black text-sm">سلسلة المذاكرة</p>
+              <p className="text-orange-400/70 text-xs">{streakVal} يوم متواصل</p>
+            </div>
+          </div>
+          <span className="text-2xl font-black text-orange-400">{streakVal}</span>
+        </div>
+        <div className="flex gap-1.5 justify-between">
+          {weekDays.map((day, i) => {
+            const isToday = i === todayIdx;
+            const isActive = i <= todayIdx && i > todayIdx - Math.min(streakVal, 7);
+            return (
+              <div key={i} className="flex-1 flex flex-col items-center gap-1">
+                <div
+                  className="w-full aspect-square rounded-lg flex items-center justify-center text-xs font-black transition-all"
+                  style={{
+                    background: isActive
+                      ? (isToday ? "linear-gradient(135deg,#ff6b00,#ff0050)" : "rgba(255,107,0,0.35)")
+                      : "rgba(255,255,255,0.05)",
+                    border: isToday ? "1.5px solid #ff6b00" : "1px solid rgba(255,255,255,0.08)",
+                    boxShadow: isToday ? "0 0 12px rgba(255,107,0,0.5)" : "none",
+                    color: isActive ? "#fff" : "rgba(255,255,255,0.2)",
+                  }}
+                >
+                  {isActive ? "🔥" : "·"}
+                </div>
+                <span className="text-[9px] text-white/30 font-black">{day}</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* ── Stats Row ── */}
+      <div className="grid grid-cols-4 gap-2">
         {[
-          { icon: "🔥", value: myStats?.streak       ?? "…", label: "أيام متواصلة", grad: "from-orange-600/20 to-red-600/15",   border: "border-orange-500/25" },
-          { icon: "⭐", value: myStats?.starsEarned  ?? "…", label: "نجمة مكتسبة",  grad: "from-amber-500/20 to-yellow-500/15",  border: "border-amber-500/25" },
-          { icon: "🏆", value: myStats?.passingQuizzes ?? "…", label: "امتحان ناجح", grad: "from-green-600/20 to-emerald-600/15", border: "border-green-500/25" },
+          { emoji: "🔥", value: myStats?.streak ?? 0,          label: "يوم",     color: "#f97316" },
+          { emoji: "⭐", value: myStats?.starsEarned ?? 0,     label: "نجمة",    color: "#fbbf24" },
+          { emoji: "🏆", value: myStats?.passingQuizzes ?? 0,  label: "ناجح",    color: "#22c55e" },
+          { emoji: "📝", value: myStats?.totalQuizzes ?? 0,    label: "اختبار",  color: "#a855f7" },
         ].map((stat, i) => (
-          <motion.div key={i} initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
-            transition={{ delay: i * 0.1 + 0.2, type: "spring", bounce: 0.4 }}
-            className={`rounded-2xl bg-gradient-to-br ${stat.grad} border ${stat.border} p-4 text-center`}
+          <motion.div key={i}
+            initial={{ scale: 0.75, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
+            transition={{ delay: i * 0.07 + 0.15, type: "spring", bounce: 0.45 }}
+            className="rounded-2xl p-3 text-center"
+            style={{ background: `${stat.color}12`, border: `1px solid ${stat.color}25` }}
           >
-            <div className="text-2xl mb-1">{stat.icon}</div>
-            <div className="text-xl font-black text-white">{String(stat.value)}</div>
-            <div className="text-[10px] text-white/40 mt-0.5">{stat.label}</div>
+            <div className="text-xl mb-0.5">{stat.emoji}</div>
+            <div className="text-lg font-black text-white leading-none">{stat.value}</div>
+            <div className="text-[9px] mt-0.5 font-black" style={{ color: `${stat.color}90` }}>{stat.label}</div>
           </motion.div>
         ))}
       </div>
 
-      {/* ── Achievements — unlocked by real data ── */}
+      {/* ── Achievements ── */}
       <div className="rounded-3xl overflow-hidden" style={{ border: "1px solid rgba(255,255,255,0.07)", background: "rgba(255,255,255,0.02)" }}>
         <div className="p-4 border-b border-white/5 flex items-center gap-2">
           <Star className="w-4 h-4 text-amber-400" />
           <span className="text-sm font-black text-white">الإنجازات</span>
+          <span className="mr-auto text-[10px] text-white/25 font-bold">
+            {[false, (myStats?.totalQuizzes ?? 0) >= 5, (myStats?.streak ?? 0) >= 3, (myStats?.passingQuizzes ?? 0) >= 10, (myStats?.starsEarned ?? 0) >= 20, (myStats?.totalXP ?? 0) >= 500].filter(v => !v).length === 0 ? "كل الإنجازات ✓" : ""}
+          </span>
         </div>
-        <div className="p-4 grid grid-cols-4 gap-3">
+        <div className="p-3 grid grid-cols-3 gap-2">
           {[
-            { emoji: "🚀", label: "بداية",  locked: false,                                            tip: "مبروك! انضممت للمنصة" },
-            { emoji: "📚", label: "قارئ",   locked: (myStats?.totalQuizzes   ?? 0) < 5,               tip: `${myStats?.totalQuizzes ?? 0}/5 اختبارات` },
-            { emoji: "⚡", label: "سريع",   locked: (myStats?.streak         ?? 0) < 3,               tip: `${myStats?.streak ?? 0}/3 أيام متواصلة` },
-            { emoji: "💎", label: "متميز",  locked: (myStats?.passingQuizzes ?? 0) < 10,              tip: `${myStats?.passingQuizzes ?? 0}/10 ناجح` },
+            { emoji: "🚀", label: "البداية",      locked: false,                                    tip: "انضممت للمنصة",         xp: "0 XP"   },
+            { emoji: "📚", label: "قارئ نشيط",   locked: (myStats?.totalQuizzes   ?? 0) < 5,       tip: `${myStats?.totalQuizzes ?? 0}/5 اختبارات`,  xp: "50 XP"  },
+            { emoji: "⚡", label: "مواظب",        locked: (myStats?.streak         ?? 0) < 3,       tip: `${myStats?.streak ?? 0}/3 أيام`,           xp: "30 XP"  },
+            { emoji: "💎", label: "متفوق",        locked: (myStats?.passingQuizzes ?? 0) < 10,      tip: `${myStats?.passingQuizzes ?? 0}/10 ناجح`,   xp: "100 XP" },
+            { emoji: "⭐", label: "جامع النجوم",  locked: (myStats?.starsEarned    ?? 0) < 20,      tip: `${myStats?.starsEarned ?? 0}/20 نجمة`,      xp: "75 XP"  },
+            { emoji: "🦁", label: "الأسد",        locked: (myStats?.totalXP        ?? 0) < 500,     tip: `${myStats?.totalXP ?? 0}/500 XP`,           xp: "200 XP" },
           ].map((ach, i) => (
             <div key={i}
-              className={cn("flex flex-col items-center gap-1 p-3 rounded-2xl text-center transition-all", ach.locked ? "opacity-35" : "border border-amber-500/30")}
-              style={!ach.locked ? { background: "rgba(251,191,36,0.12)", boxShadow: "0 0 12px rgba(251,191,36,0.2)" } : {}}
+              className={cn("flex flex-col items-center gap-1 p-3 rounded-2xl text-center transition-all relative", ach.locked ? "opacity-30" : "")}
+              style={!ach.locked ? { background: "rgba(251,191,36,0.1)", border: "1px solid rgba(251,191,36,0.3)", boxShadow: "0 0 10px rgba(251,191,36,0.15)" } : { background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}
               title={ach.tip}
             >
               <div className={cn("text-2xl", ach.locked ? "grayscale" : "")}>{ach.emoji}</div>
-              <span className="text-[10px] text-white/50 font-black">{ach.label}</span>
-              {!ach.locked && <span className="text-[9px] text-amber-400 font-bold">✓ مكتسب</span>}
+              <span className="text-[9px] text-white/60 font-black leading-tight text-center">{ach.label}</span>
+              {!ach.locked
+                ? <span className="text-[8px] text-amber-400 font-black">✓ مكتسب</span>
+                : <span className="text-[8px] text-white/20 font-bold">{ach.xp}</span>
+              }
             </div>
           ))}
         </div>
       </div>
 
-      {/* ── PWA Install Card ── */}
+      {/* ── PWA Install ── */}
       {isInstallable && !isInstalled && (
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="rounded-3xl overflow-hidden relative"
-          style={{
-            border: "1px solid rgba(59,11,245,0.35)",
-            background: "linear-gradient(135deg, rgba(59,11,245,0.08) 0%, rgba(0,180,245,0.06) 100%)",
-            boxShadow: "0 0 30px rgba(59,11,245,0.12)",
-          }}
-        >
-          <div className="absolute inset-0 pointer-events-none">
-            <div className="absolute -top-8 -right-8 w-32 h-32 rounded-full opacity-20"
-              style={{ background: "radial-gradient(circle, #3b0ff5, transparent)", filter: "blur(20px)" }} />
-          </div>
-          <div className="relative p-4 flex items-center gap-4">
-            <div className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0"
-              style={{ background: "linear-gradient(135deg, #3b0ff5, #00b4f5)", boxShadow: "0 0 16px rgba(59,11,245,0.4)" }}>
-              <Smartphone className="w-6 h-6 text-white" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-white font-black text-sm">تثبيت التطبيق على الجهاز</p>
-              <p className="text-white/40 text-xs mt-0.5">مذاكرة أسرع حتى بدون إنترنت</p>
-            </div>
-            <button
-              onClick={install}
-              className="shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-xl font-black text-white text-xs"
-              style={{ background: "linear-gradient(135deg, #3b0ff5, #00b4f5)", boxShadow: "0 4px 12px rgba(59,11,245,0.4)" }}
-            >
-              <Download className="w-3.5 h-3.5" />
-              تثبيت
-            </button>
-          </div>
-        </motion.div>
-      )}
-
-      {isInstalled && (
         <div className="rounded-3xl p-4 flex items-center gap-3"
-          style={{ border: "1px solid rgba(34,197,94,0.25)", background: "rgba(34,197,94,0.06)" }}>
-          <Smartphone className="w-5 h-5 text-green-400 shrink-0" />
-          <p className="text-green-400 text-sm font-bold">التطبيق مثبّت على جهازك ✓</p>
+          style={{ background: "linear-gradient(135deg,rgba(59,11,245,0.1),rgba(0,180,245,0.07))", border: "1px solid rgba(59,11,245,0.3)" }}>
+          <div className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
+            style={{ background: "linear-gradient(135deg,#3b0ff5,#00b4f5)", boxShadow: "0 0 14px rgba(59,11,245,0.4)" }}>
+            <Smartphone className="w-5 h-5 text-white" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-white font-black text-sm">ثبّت التطبيق</p>
+            <p className="text-white/35 text-xs">اشتغل بدون إنترنت</p>
+          </div>
+          <button onClick={install} className="shrink-0 px-3 py-2 rounded-xl font-black text-white text-xs"
+            style={{ background: "linear-gradient(135deg,#3b0ff5,#00b4f5)" }}>
+            <Download className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
-
+      {isInstalled && (
+        <div className="rounded-2xl p-3 flex items-center gap-2"
+          style={{ background: "rgba(34,197,94,0.07)", border: "1px solid rgba(34,197,94,0.2)" }}>
+          <Smartphone className="w-4 h-4 text-green-400 shrink-0" />
+          <p className="text-green-400 text-sm font-bold">التطبيق مثبّت ✓</p>
+        </div>
+      )}
       <PWAInstallModal show={showModal} onInstall={install} onDismiss={dismiss} />
 
-      {/* ── Info Card ── */}
+      {/* ── Personal Info ── */}
       <div className="rounded-3xl overflow-hidden" style={{ border: "1px solid rgba(255,255,255,0.07)", background: "rgba(255,255,255,0.02)" }}>
         <div className="p-4 border-b border-white/5 flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -811,32 +879,33 @@ function ProfileTab({ user, headers, setUser }: { user: any; headers: any; setUs
             <span className="text-sm font-black text-white">بياناتي</span>
           </div>
           {!editing && (
-            <button onClick={() => setEditing(true)} className="text-xs text-purple-400 hover:text-purple-300 font-black px-3 py-1 rounded-full transition-all"
+            <button onClick={() => setEditing(true)} className="text-xs text-purple-400 font-black px-3 py-1 rounded-full"
               style={{ background: "rgba(139,92,246,0.12)" }}>
               تعديل
             </button>
           )}
         </div>
-
         <div className="p-4">
           {editing ? (
             <div className="space-y-3">
               {[
                 { label: "الاسم الرباعي", field: "fullName" as const, type: "text", dir: "rtl" },
-                { label: "رقم الهاتف",    field: "phone" as const,     type: "tel",  dir: "ltr" },
+                { label: "رقم الهاتف",    field: "phone"    as const, type: "tel",  dir: "ltr" },
               ].map(({ label, field, type, dir }) => (
                 <div key={field}>
                   <label className="block text-white/40 text-xs font-black mb-1.5">{label}</label>
-                  <input type={type} dir={dir} className="glass-input text-sm" value={form[field]} onChange={e => setForm(f => ({ ...f, [field]: e.target.value }))} />
+                  <input type={type} dir={dir} className="glass-input text-sm" value={form[field]}
+                    onChange={e => setForm(f => ({ ...f, [field]: e.target.value }))} />
                 </div>
               ))}
               <div>
                 <label className="block text-white/40 text-xs font-black mb-1.5">النوع</label>
                 <div className="flex gap-2">
-                  {[{ v: "male", l: "👦 ذكر", c: "blue" }, { v: "female", l: "👧 أنثى", c: "pink" }].map(({ v, l, c }) => (
-                    <button key={v} type="button" onClick={() => setForm(f => ({ ...f, gender: v }))}
+                  {[{ v: "male", l: "👦 ذكر" }, { v: "female", l: "👧 أنثى" }].map(({ v, l }) => (
+                    <button key={v} type="button"
+                      onClick={() => setForm(f => ({ ...f, gender: v }))}
                       className={cn("flex-1 py-2.5 rounded-xl border-2 font-black text-sm transition-all",
-                        form.gender === v ? `bg-${c}-500/20 border-${c}-400 text-${c}-300` : "border-white/10 text-white/35"
+                        form.gender === v ? "bg-purple-500/20 border-purple-400 text-purple-300" : "border-white/10 text-white/35"
                       )}>
                       {l}
                     </button>
@@ -845,17 +914,20 @@ function ProfileTab({ user, headers, setUser }: { user: any; headers: any; setUs
               </div>
               <div>
                 <label className="block text-white/40 text-xs font-black mb-1.5">المحافظة</label>
-                <select className="glass-input text-sm appearance-none" value={form.governorate} onChange={e => setForm(f => ({ ...f, governorate: e.target.value }))}>
+                <select className="glass-input text-sm appearance-none" value={form.governorate}
+                  onChange={e => setForm(f => ({ ...f, governorate: e.target.value }))}>
                   <option value="">اختر المحافظة</option>
-                  {EGYPTIAN_GOVERNORATES.map(g => <option key={g} value={g} className="bg-gray-900">{g}</option>)}
+                  {EGYPTIAN_GOVERNORATES_PROFILE.map(g => <option key={g} value={g} className="bg-gray-900">{g}</option>)}
                 </select>
               </div>
               <div className="flex gap-2 pt-1">
-                <button onClick={handleSave} disabled={saving} className="flex-1 text-white py-2.5 rounded-2xl font-black text-sm flex items-center justify-center gap-2"
-                  style={{ background: "linear-gradient(135deg, #7c3aed, #db2777)", boxShadow: "0 0 20px rgba(124,58,237,0.3)" }}>
+                <button onClick={handleSave} disabled={saving}
+                  className="flex-1 text-white py-2.5 rounded-2xl font-black text-sm flex items-center justify-center gap-2"
+                  style={{ background: "linear-gradient(135deg,#7c3aed,#db2777)", boxShadow: "0 0 20px rgba(124,58,237,0.3)" }}>
                   {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} حفظ
                 </button>
-                <button onClick={() => setEditing(false)} className="flex-1 bg-white/8 text-white py-2.5 rounded-2xl font-black text-sm hover:bg-white/12 transition-colors">
+                <button onClick={() => setEditing(false)}
+                  className="flex-1 bg-white/8 text-white py-2.5 rounded-2xl font-black text-sm transition-colors">
                   إلغاء
                 </button>
               </div>
@@ -863,15 +935,18 @@ function ProfileTab({ user, headers, setUser }: { user: any; headers: any; setUs
           ) : (
             <div className="space-y-2">
               {[
-                { icon: User,  label: "الاسم",      value: user?.fullName,   color: "#a855f7" },
-                { icon: Phone, label: "الهاتف",     value: user?.phone,      color: "#3b82f6" },
-                { icon: MapPin, label: "المحافظة",  value: user?.governorate, color: "#22c55e" },
-              ].map(({ icon: Icon, label, value, color }) => (
+                { icon: "👤", label: "الاسم",      value: user?.fullName },
+                { icon: "📞", label: "الهاتف",     value: user?.phone },
+                { icon: "📍", label: "المحافظة",   value: user?.governorate },
+                { icon: "🎓", label: "الصف",       value: user?.grade },
+                { icon: "📅", label: "الفصل",      value: user?.semester === "first" ? "التيرم الأول" : user?.semester === "second" ? "التيرم الثاني" : null },
+                { icon: "🎂", label: "تاريخ الميلاد", value: user?.birthDate ? new Date(user.birthDate).toLocaleDateString("ar-EG") : null },
+              ].filter(r => r.value).map(({ icon, label, value }) => (
                 <div key={label} className="flex items-center gap-3 p-3 rounded-xl" style={{ background: "rgba(255,255,255,0.04)" }}>
-                  <Icon className="w-4 h-4 shrink-0" style={{ color }} />
-                  <div>
+                  <span className="text-base shrink-0">{icon}</span>
+                  <div className="min-w-0">
                     <div className="text-[10px] text-white/25 font-black">{label}</div>
-                    <div className="text-white text-sm font-bold">{value || "—"}</div>
+                    <div className="text-white text-sm font-bold truncate">{value}</div>
                   </div>
                 </div>
               ))}
@@ -879,6 +954,17 @@ function ProfileTab({ user, headers, setUser }: { user: any; headers: any; setUs
           )}
         </div>
       </div>
+
+      {/* ── Logout ── */}
+      <button
+        onClick={logout}
+        className="w-full py-3.5 rounded-2xl font-black text-sm flex items-center justify-center gap-2 transition-all active:scale-98"
+        style={{ background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.25)", color: "rgba(239,68,68,0.9)" }}
+      >
+        <Shield className="w-4 h-4" />
+        تسجيل الخروج
+      </button>
+
     </div>
   );
 }

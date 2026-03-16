@@ -1,9 +1,13 @@
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { Trophy, Star, Zap, Medal, Crown } from "lucide-react";
-import { useAuthHeaders } from "@/hooks/use-auth";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
+
+function authFetch(url: string) {
+  const token = localStorage.getItem("auth_token");
+  return fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+}
 
 function getRankStyle(rank: number) {
   if (rank === 1) return { bg: "from-yellow-400 to-amber-500", glow: "rgba(245,158,11,0.7)", icon: "👑", color: "#ffd700" };
@@ -20,12 +24,11 @@ function xpToLevel(xp: number) {
 }
 
 export function LeaderboardTab() {
-  const headers = useAuthHeaders();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch(`${BASE}/api/leaderboard`, { headers })
+    authFetch(`${BASE}/api/leaderboard`)
       .then(r => r.json())
       .then(d => { setData(d); setLoading(false); })
       .catch(() => setLoading(false));

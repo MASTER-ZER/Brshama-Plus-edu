@@ -1,11 +1,22 @@
 import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Heart, MessageCircle, Send, Plus, X, Image as ImageIcon, Flame, MoreVertical, Trash2 } from "lucide-react";
-import { useAuth, useAuthHeaders } from "@/hooks/use-auth";
+import { useAuth } from "@/hooks/use-auth";
 import { formatDistanceToNow } from "date-fns";
 import { ar } from "date-fns/locale";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
+
+function authFetch(url: string, options: RequestInit = {}) {
+  const token = localStorage.getItem("auth_token");
+  return fetch(url, {
+    ...options,
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(options.headers as Record<string, string> || {}),
+    },
+  });
+}
 
 function timeAgo(dateStr: string) {
   try {
@@ -17,16 +28,15 @@ function timeAgo(dateStr: string) {
 
 /* ─── Create Post Modal ─────────────────────────────────────────────────── */
 function CreatePostModal({ onClose, onCreated }: { onClose: () => void; onCreated: (p: any) => void }) {
-  const headers = useAuthHeaders();
   const [content, setContent] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   async function submit() {
     if (!content.trim()) return;
     setSubmitting(true);
-    const res = await fetch(`${BASE}/api/social/posts`, {
+    const res = await authFetch(`${BASE}/api/social/posts`, {
       method: "POST",
-      headers: { ...headers, "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ content }),
     });
     const data = await res.json();
@@ -89,14 +99,13 @@ function CreatePostModal({ onClose, onCreated }: { onClose: () => void; onCreate
 
 /* ─── Comments Sheet ────────────────────────────────────────────────────── */
 function CommentsSheet({ postId, onClose }: { postId: number; onClose: () => void }) {
-  const headers = useAuthHeaders();
   const { user } = useAuth();
   const [comments, setComments] = useState<any[]>([]);
   const [newComment, setNewComment] = useState("");
   const [sending, setSending] = useState(false);
 
   useEffect(() => {
-    fetch(`${BASE}/api/social/posts/${postId}/comments`, { headers })
+    authFetch(`${BASE}/api/social/posts/${postId}/comments`)
       .then(r => r.json())
       .then(d => setComments(d.comments || []));
   }, [postId]);
@@ -104,14 +113,14 @@ function CommentsSheet({ postId, onClose }: { postId: number; onClose: () => voi
   async function sendComment() {
     if (!newComment.trim()) return;
     setSending(true);
-    const res = await fetch(`${BASE}/api/social/posts/${postId}/comments`, {
+    const res = await authFetch(`${BASE}/api/social/posts/${postId}/comments`, {
       method: "POST",
-      headers: { ...headers, "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ content: newComment }),
     });
     const data = await res.json();
     if (data.comment) {
-      const enriched = { ...data.comment, authorName: user?.fullName, authorPhoto: user?.profilePhoto };
+      const enriched = { ...data.comment, authorName: user?.fullName, authorPhoto: (user as any)?.profilePhoto };
       setComments(prev => [...prev, enriched]);
       setNewComment("");
     }
@@ -198,7 +207,6 @@ function CommentsSheet({ postId, onClose }: { postId: number; onClose: () => voi
 /* ─── Post Card ─────────────────────────────────────────────────────────── */
 function PostCard({ post, onDelete }: { post: any; onDelete: (id: number) => void }) {
   const { user } = useAuth();
-  const headers = useAuthHeaders();
   const [liked, setLiked] = useState(post.liked);
   const [likesCount, setLikesCount] = useState(post.likesCount);
   const [showComments, setShowComments] = useState(false);
@@ -208,11 +216,11 @@ function PostCard({ post, onDelete }: { post: any; onDelete: (id: number) => voi
     const newLiked = !liked;
     setLiked(newLiked);
     setLikesCount((prev: number) => prev + (newLiked ? 1 : -1));
-    await fetch(`${BASE}/api/social/posts/${post.id}/like`, { method: "POST", headers });
+    await authFetch(`${BASE}/api/social/posts/${post.id}/like`, { method: "POST" });
   }
 
   async function deletePost() {
-    await fetch(`${BASE}/api/social/posts/${post.id}`, { method: "DELETE", headers });
+    await authFetch(`${BASE}/api/social/posts/${post.id}`, { method: "DELETE" });
     onDelete(post.id);
   }
 
@@ -306,19 +314,17 @@ function PostCard({ post, onDelete }: { post: any; onDelete: (id: number) => voi
 
 /* ─── Main Feed Tab ─────────────────────────────────────────────────────── */
 export function FeedTab() {
-  const headers = useAuthHeaders();
   const { user } = useAuth();
   const [posts, setPosts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
-  const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
   const [snaps, setSnaps] = useState<any[]>([]);
 
   const BASE_URL = import.meta.env.BASE_URL.replace(/\/$/, "");
 
   useEffect(() => {
-    fetch(`${BASE_URL}/api/social/feed?page=1`, { headers })
+    authFetch(`${BASE_URL}/api/social/feed?page=1`)
       .then(r => r.json())
       .then(d => {
         setPosts(d.posts || []);
@@ -327,13 +333,13 @@ export function FeedTab() {
       })
       .catch(() => setLoading(false));
 
-    fetch(`${BASE_URL}/api/social/snaps`, { headers })
+    authFetch(`${BASE_URL}/api/social/snaps`)
       .then(r => r.json())
       .then(d => setSnaps(d.snaps || []));
   }, []);
 
   function onCreated(post: any) {
-    const enriched = { ...post, authorName: user?.fullName, authorPhoto: user?.profilePhoto, authorId: user?.id, likesCount: 0, commentsCount: 0, liked: false };
+    const enriched = { ...post, authorName: user?.fullName, authorPhoto: (user as any)?.profilePhoto, authorId: user?.id, likesCount: 0, commentsCount: 0, liked: false };
     setPosts(prev => [enriched, ...prev]);
   }
 
@@ -386,8 +392,8 @@ export function FeedTab() {
         style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)" }}
       >
         <div className="w-9 h-9 rounded-full overflow-hidden border border-white/10 flex-shrink-0">
-          {user?.profilePhoto
-            ? <img src={user.profilePhoto} alt="" className="w-full h-full object-cover" />
+          {(user as any)?.profilePhoto
+            ? <img src={(user as any).profilePhoto} alt="" className="w-full h-full object-cover" />
             : <div className="w-full h-full bg-white/10 flex items-center justify-center text-white font-black text-sm">{user?.fullName?.[0] || "؟"}</div>}
         </div>
         <span className="text-white/30 text-sm">إيه الجديد؟ شارك أفكارك...</span>
