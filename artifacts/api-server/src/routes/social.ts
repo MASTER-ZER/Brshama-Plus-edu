@@ -9,8 +9,33 @@ import {
   usersTable,
 } from "@workspace/db/schema";
 import { eq, and, or, desc, not, inArray, sql, count } from "drizzle-orm";
+import multer from "multer";
+import fs from "fs";
+import path from "path";
+
+const SOCIAL_UPLOAD_DIR = "/tmp/uploads/social";
+fs.mkdirSync(SOCIAL_UPLOAD_DIR, { recursive: true });
+
+const socialStorage = multer.diskStorage({
+  destination: (_req, _file, cb) => {
+    fs.mkdirSync(SOCIAL_UPLOAD_DIR, { recursive: true });
+    cb(null, SOCIAL_UPLOAD_DIR);
+  },
+  filename: (_req, file, cb) => {
+    const ext = path.extname(file.originalname) || ".jpg";
+    cb(null, `${Date.now()}-${Math.random().toString(36).slice(2)}${ext}`);
+  },
+});
+const socialUpload = multer({ storage: socialStorage, limits: { fileSize: 10 * 1024 * 1024 } });
 
 const router = Router();
+
+// POST /social/upload — upload image for posts or snaps
+router.post("/upload", authenticate, socialUpload.single("image"), (req: any, res) => {
+  if (!req.file) return res.status(400).json({ error: "No image uploaded" });
+  const url = `/api/uploads/social/${req.file.filename}`;
+  return res.json({ url });
+});
 
 // ── Helper: get blocked IDs for current user ──────────────────────────────────
 async function getBlockedIds(userId: number): Promise<number[]> {
@@ -453,6 +478,30 @@ router.get("/snaps", authenticate, async (req: any, res) => {
       .orderBy(desc(dailySnapsTable.createdAt))
       .limit(50);
     return res.json({ snaps });
+  } catch {
+    return res.status(500).json({ error: "Server error" });
+  }
+});
+
+// GET /social/my-snap-status — did I snap today? and what's my streak?
+router.get("/my-snap-status", authenticate, async (req: any, res) => {
+  try {
+    const userId: number = req.user.id;
+    const today = new Date().toISOString().slice(0, 10);
+    const todaySnap = await db
+      .select()
+      .from(dailySnapsTable)
+      .where(and(eq(dailySnapsTable.userId, userId), eq(dailySnapsTable.snapDate, today)))
+      .limit(1);
+    const lastSnap = await db
+      .select()
+      .from(dailySnapsTable)
+      .where(eq(dailySnapsTable.userId, userId))
+      .orderBy(desc(dailySnapsTable.createdAt))
+      .limit(1);
+    const hasSnappedToday = todaySnap.length > 0;
+    const currentStreak = lastSnap.length > 0 ? lastSnap[0].streakDay : 0;
+    return res.json({ hasSnappedToday, currentStreak, todaySnap: hasSnappedToday ? todaySnap[0] : null });
   } catch {
     return res.status(500).json({ error: "Server error" });
   }

@@ -1,12 +1,17 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Heart, MessageCircle, Send, Plus, X, Image as ImageIcon, Flame, MoreVertical, Trash2 } from "lucide-react";
+import {
+  Heart, MessageCircle, Send, Plus, X, Camera, Flame,
+  MoreVertical, Trash2, Image as ImageIcon, Loader2,
+  Zap, ChevronLeft
+} from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { formatDistanceToNow } from "date-fns";
 import { ar } from "date-fns/locale";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
+/* ── Auth fetch helper ─────────────────────────────────────── */
 function authFetch(url: string, options: RequestInit = {}) {
   const token = localStorage.getItem("auth_token");
   return fetch(url, {
@@ -18,78 +23,181 @@ function authFetch(url: string, options: RequestInit = {}) {
   });
 }
 
-function timeAgo(dateStr: string) {
-  try {
-    return formatDistanceToNow(new Date(dateStr), { addSuffix: true, locale: ar });
-  } catch {
-    return "";
-  }
+/* ── Upload image to /api/social/upload ────────────────────── */
+async function uploadImage(file: File): Promise<string> {
+  const formData = new FormData();
+  formData.append("image", file);
+  const res = await authFetch(`${BASE}/api/social/upload`, { method: "POST", body: formData });
+  const data = await res.json();
+  if (!data.url) throw new Error("Upload failed");
+  return data.url;
 }
 
-/* ─── Create Post Modal ─────────────────────────────────────────────────── */
+function timeAgo(dateStr: string) {
+  try { return formatDistanceToNow(new Date(dateStr), { addSuffix: true, locale: ar }); }
+  catch { return ""; }
+}
+
+/* ═══════════════════════════════════════════════
+   IMAGE PICKER — shared component
+═══════════════════════════════════════════════ */
+function ImagePicker({
+  preview, onPick, onClear, label = "أضف صورة"
+}: {
+  preview: string | null;
+  onPick: (file: File) => void;
+  onClear: () => void;
+  label?: string;
+}) {
+  const galleryRef = useRef<HTMLInputElement>(null);
+  const cameraRef  = useRef<HTMLInputElement>(null);
+
+  return (
+    <div>
+      {preview ? (
+        <div className="relative rounded-2xl overflow-hidden mb-3">
+          <img src={preview} alt="" className="w-full max-h-60 object-cover" />
+          <button
+            type="button"
+            onClick={onClear}
+            className="absolute top-2 left-2 w-8 h-8 rounded-full bg-black/70 flex items-center justify-center"
+          >
+            <X className="w-4 h-4 text-white" />
+          </button>
+        </div>
+      ) : (
+        <div className="flex gap-2 mb-3">
+          <button
+            type="button"
+            onClick={() => cameraRef.current?.click()}
+            className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl font-bold text-sm"
+            style={{ background: "rgba(139,92,246,0.12)", border: "1px solid rgba(139,92,246,0.25)", color: "#c4b5fd" }}
+          >
+            <Camera className="w-4 h-4" /> كاميرا
+          </button>
+          <button
+            type="button"
+            onClick={() => galleryRef.current?.click()}
+            className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl font-bold text-sm"
+            style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.1)", color: "rgba(255,255,255,0.6)" }}
+          >
+            <ImageIcon className="w-4 h-4" /> {label}
+          </button>
+        </div>
+      )}
+      <input ref={cameraRef}  type="file" accept="image/*" capture="environment" className="hidden" onChange={e => e.target.files?.[0] && onPick(e.target.files[0])} />
+      <input ref={galleryRef} type="file" accept="image/*"                        className="hidden" onChange={e => e.target.files?.[0] && onPick(e.target.files[0])} />
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════
+   CREATE POST MODAL
+═══════════════════════════════════════════════ */
 function CreatePostModal({ onClose, onCreated }: { onClose: () => void; onCreated: (p: any) => void }) {
-  const [content, setContent] = useState("");
+  const { user } = useAuth();
+  const [content, setContent]   = useState("");
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [preview, setPreview]   = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  async function submit() {
-    if (!content.trim()) return;
+  const pickImage = (file: File) => {
+    setImageFile(file);
+    setPreview(URL.createObjectURL(file));
+  };
+
+  const clearImage = () => {
+    setImageFile(null);
+    if (preview) URL.revokeObjectURL(preview);
+    setPreview(null);
+  };
+
+  const submit = async () => {
+    if (!content.trim() && !imageFile) return;
     setSubmitting(true);
-    const res = await authFetch(`${BASE}/api/social/posts`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content }),
-    });
-    const data = await res.json();
-    if (data.post) { onCreated(data.post); onClose(); }
-    setSubmitting(false);
-  }
+    try {
+      let imageUrl: string | null = null;
+      if (imageFile) {
+        setUploading(true);
+        imageUrl = await uploadImage(imageFile);
+        setUploading(false);
+      }
+      const res = await authFetch(`${BASE}/api/social/posts`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content: content.trim(), imageUrl }),
+      });
+      const data = await res.json();
+      if (data.post) { onCreated(data.post); onClose(); }
+    } catch { alert("حدث خطأ، حاول تاني"); }
+    finally { setSubmitting(false); }
+  };
+
+  const canPost = (content.trim() || imageFile) && !submitting;
 
   return (
     <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
       className="fixed inset-0 z-50 flex items-end justify-center"
-      style={{ background: "rgba(0,0,0,0.7)", backdropFilter: "blur(8px)" }}
+      style={{ background: "rgba(0,0,0,0.75)", backdropFilter: "blur(10px)" }}
       onClick={e => { if (e.target === e.currentTarget) onClose(); }}
     >
       <motion.div
-        initial={{ y: "100%" }}
-        animate={{ y: 0 }}
-        exit={{ y: "100%" }}
+        initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }}
         transition={{ type: "spring", damping: 28, stiffness: 300 }}
         className="w-full max-w-md rounded-t-[32px] p-5"
         style={{
-          background: "linear-gradient(180deg, rgba(12,15,40,0.98) 0%, rgba(4,7,26,0.98) 100%)",
-          border: "1px solid rgba(255,255,255,0.08)",
-          boxShadow: "0 -20px 60px rgba(59,11,245,0.2)",
+          background: "linear-gradient(180deg,rgba(12,15,40,0.99) 0%,rgba(4,7,26,0.99) 100%)",
+          border: "1px solid rgba(255,255,255,0.09)",
+          boxShadow: "0 -20px 60px rgba(59,11,245,0.25)",
         }}
       >
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-white font-black text-lg">إيه الجديد؟</h3>
+        <div className="w-10 h-1 bg-white/20 rounded-full mx-auto mb-4" />
+
+        {/* Header */}
+        <div className="flex items-center gap-3 mb-4">
+          <div className="w-9 h-9 rounded-full overflow-hidden border border-white/15 shrink-0">
+            {(user as any)?.profilePhoto
+              ? <img src={(user as any).profilePhoto} alt="" className="w-full h-full object-cover" />
+              : <div className="w-full h-full flex items-center justify-center font-black text-white text-sm"
+                  style={{ background: "linear-gradient(135deg,#7c3aed,#ec4899)" }}>{user?.fullName?.[0] || "؟"}</div>}
+          </div>
+          <div className="flex-1">
+            <p className="text-white font-black text-sm">{user?.fullName}</p>
+            <p className="text-white/35 text-xs">{user?.grade}</p>
+          </div>
           <button onClick={onClose} className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center">
-            <X className="w-4 h-4 text-white/70" />
+            <X className="w-4 h-4 text-white/60" />
           </button>
         </div>
+
+        {/* Image picker */}
+        <ImagePicker preview={preview} onPick={pickImage} onClear={clearImage} label="اختر صورة" />
+
+        {/* Text */}
         <textarea
           value={content}
           onChange={e => setContent(e.target.value)}
-          placeholder="شارك أفكارك مع زملائك..."
-          rows={4}
-          className="w-full bg-white/5 border border-white/10 rounded-2xl p-4 text-white text-sm placeholder-white/30 resize-none focus:outline-none focus:border-blue-500/50 font-medium leading-relaxed"
+          placeholder="إيه الجديد؟ شارك أفكارك..."
+          rows={imageFile ? 2 : 4}
+          maxLength={500}
+          className="w-full bg-white/5 border border-white/10 rounded-2xl p-4 text-white text-sm placeholder-white/25 resize-none focus:outline-none focus:border-blue-500/40 leading-relaxed font-medium"
           dir="rtl"
           autoFocus
         />
-        <div className="flex items-center justify-between mt-4">
-          <p className="text-white/30 text-xs">{content.length}/500</p>
+
+        {/* Footer */}
+        <div className="flex items-center justify-between mt-3">
+          <span className="text-white/25 text-xs">{content.length}/500</span>
           <button
             onClick={submit}
-            disabled={!content.trim() || submitting || content.length > 500}
-            className="flex items-center gap-2 px-5 py-2.5 rounded-xl font-black text-sm text-white disabled:opacity-40"
-            style={{ background: "linear-gradient(135deg, #3b0ff5, #00b4f5)", boxShadow: "0 4px 16px rgba(59,11,245,0.4)" }}
+            disabled={!canPost}
+            className="flex items-center gap-2 px-5 py-2.5 rounded-xl font-black text-sm text-white disabled:opacity-35 transition-all"
+            style={{ background: "linear-gradient(135deg,#3b0ff5,#00b4f5)", boxShadow: canPost ? "0 4px 16px rgba(59,11,245,0.45)" : "none" }}
           >
-            <Send className="w-4 h-4" />
-            {submitting ? "جاري النشر..." : "نشر"}
+            {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+            {uploading ? "جاري رفع الصورة..." : submitting ? "جاري النشر..." : "نشر"}
           </button>
         </div>
       </motion.div>
@@ -97,20 +205,253 @@ function CreatePostModal({ onClose, onCreated }: { onClose: () => void; onCreate
   );
 }
 
-/* ─── Comments Sheet ────────────────────────────────────────────────────── */
-function CommentsSheet({ postId, onClose }: { postId: number; onClose: () => void }) {
+/* ═══════════════════════════════════════════════
+   DAILY SNAP MODAL
+═══════════════════════════════════════════════ */
+function DailySnapModal({ currentStreak, onClose, onSnapped }: {
+  currentStreak: number;
+  onClose: () => void;
+  onSnapped: (snap: any) => void;
+}) {
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [preview, setPreview]     = useState<string | null>(null);
+  const [caption, setCaption]     = useState("");
+  const [uploading, setUploading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  const pickImage = (file: File) => {
+    setImageFile(file);
+    setPreview(URL.createObjectURL(file));
+  };
+
+  const submit = async () => {
+    if (!imageFile) return;
+    setSubmitting(true);
+    try {
+      setUploading(true);
+      const imageUrl = await uploadImage(imageFile);
+      setUploading(false);
+      const res = await authFetch(`${BASE}/api/social/snaps`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageUrl, caption: caption.trim(), isPublic: true }),
+      });
+      const data = await res.json();
+      if (data.snap) { onSnapped(data.snap); onClose(); }
+      else if (data.error === "Already snapped today") { alert("لقد نشرت سناب اليوم بالفعل ✓"); onClose(); }
+      else alert(data.error || "حدث خطأ");
+    } catch { alert("حدث خطأ، حاول تاني"); }
+    finally { setSubmitting(false); }
+  };
+
+  return (
+    <motion.div
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+      className="fixed inset-0 z-50 flex items-end justify-center"
+      style={{ background: "rgba(0,0,0,0.8)", backdropFilter: "blur(14px)" }}
+      onClick={e => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <motion.div
+        initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }}
+        transition={{ type: "spring", damping: 28, stiffness: 300 }}
+        className="w-full max-w-md rounded-t-[32px] p-5"
+        style={{
+          background: "linear-gradient(180deg,rgba(12,15,40,0.99) 0%,rgba(4,7,26,0.99) 100%)",
+          border: "1px solid rgba(255,107,0,0.2)",
+          boxShadow: "0 -20px 60px rgba(255,107,0,0.2)",
+        }}
+      >
+        <div className="w-10 h-1 bg-white/20 rounded-full mx-auto mb-4" />
+
+        {/* Header */}
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h3 className="text-white font-black text-lg flex items-center gap-2">
+              <Flame className="w-5 h-5 text-orange-400" /> سناب اليوم
+            </h3>
+            <p className="text-white/40 text-xs mt-0.5">
+              {currentStreak > 0 ? `سلسلتك الحالية: ${currentStreak} يوم 🔥` : "ابدأ سلسلتك اليومية!"}
+            </p>
+          </div>
+          <button onClick={onClose} className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center">
+            <X className="w-4 h-4 text-white/60" />
+          </button>
+        </div>
+
+        {/* Streak info */}
+        <div className="rounded-2xl p-3.5 mb-4 flex items-center gap-3"
+          style={{ background: "rgba(255,107,0,0.1)", border: "1px solid rgba(255,107,0,0.25)" }}>
+          <div className="text-2xl">🔥</div>
+          <div>
+            <p className="text-orange-300 font-black text-sm">كل يوم تنشر سناب = نقطة ستريك</p>
+            <p className="text-white/35 text-xs mt-0.5">اليوم الجديد يبدأ الساعة 12 صباحاً</p>
+          </div>
+        </div>
+
+        {/* Image picker */}
+        <ImagePicker preview={preview} onPick={pickImage} onClear={() => { setImageFile(null); if (preview) URL.revokeObjectURL(preview); setPreview(null); }} label="اختر صورة للسناب" />
+
+        {/* Caption */}
+        <input
+          value={caption}
+          onChange={e => setCaption(e.target.value)}
+          placeholder="تعليق اختياري... (مثلاً: ذاكرت الجبر ✓)"
+          maxLength={100}
+          className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white text-sm placeholder-white/25 focus:outline-none focus:border-orange-500/40 mb-4"
+          dir="rtl"
+        />
+
+        <button
+          onClick={submit}
+          disabled={!imageFile || submitting}
+          className="w-full py-4 rounded-2xl font-black text-white disabled:opacity-35 flex items-center justify-center gap-2 text-base"
+          style={{ background: "linear-gradient(135deg,#ff6b00,#ff0050)", boxShadow: imageFile ? "0 4px 20px rgba(255,107,0,0.45)" : "none" }}
+        >
+          {uploading ? <><Loader2 className="w-5 h-5 animate-spin" /> جاري رفع الصورة...</>
+           : submitting ? <><Loader2 className="w-5 h-5 animate-spin" /> جاري النشر...</>
+           : <><Flame className="w-5 h-5" /> نشر سناب اليوم 🔥</>}
+        </button>
+      </motion.div>
+    </motion.div>
+  );
+}
+
+/* ═══════════════════════════════════════════════
+   SNAP STORIES ROW — horizontal scroll
+═══════════════════════════════════════════════ */
+function SnapStoriesRow({ snaps, mySnapped, myStreak, onAddSnap }: {
+  snaps: any[];
+  mySnapped: boolean;
+  myStreak: number;
+  onAddSnap: () => void;
+}) {
+  const { user } = useAuth();
+  const [viewingSnap, setViewingSnap] = useState<any | null>(null);
+
+  return (
+    <>
+      <div className="flex gap-3 overflow-x-auto pb-1 scrollbar-none">
+        {/* My snap button */}
+        <button onClick={onAddSnap} className="flex-shrink-0 flex flex-col items-center gap-1.5">
+          <div
+            className="w-16 h-16 rounded-2xl flex items-center justify-center relative overflow-hidden"
+            style={{
+              border: mySnapped
+                ? "2px solid rgba(34,197,94,0.7)"
+                : "2.5px dashed rgba(255,107,0,0.7)",
+              background: mySnapped ? "rgba(34,197,94,0.1)" : "rgba(255,107,0,0.08)",
+              boxShadow: mySnapped ? "0 0 12px rgba(34,197,94,0.25)" : "0 0 16px rgba(255,107,0,0.3)",
+            }}
+          >
+            {mySnapped
+              ? <span className="text-2xl">✅</span>
+              : <><Camera className="w-5 h-5 text-orange-400" />
+                  <div className="absolute -top-1 -right-1 w-5 h-5 rounded-full flex items-center justify-center"
+                    style={{ background: "linear-gradient(135deg,#ff6b00,#ff0050)" }}>
+                    <Plus className="w-3 h-3 text-white" />
+                  </div>
+                </>}
+          </div>
+          <p className="text-[10px] font-black text-center leading-tight"
+            style={{ color: mySnapped ? "rgba(34,197,94,0.9)" : "rgba(255,107,0,0.9)" }}>
+            {mySnapped ? "✓ نشرت" : "سنابي"}
+          </p>
+          {myStreak > 0 && (
+            <span className="text-[9px] text-orange-400 font-black -mt-1">🔥{myStreak}</span>
+          )}
+        </button>
+
+        {/* Others' snaps */}
+        {snaps.filter(s => s.authorId !== (user as any)?.id).slice(0, 15).map(snap => (
+          <button
+            key={snap.id}
+            onClick={() => setViewingSnap(snap)}
+            className="flex-shrink-0 flex flex-col items-center gap-1.5"
+          >
+            <div className="w-16 h-16 rounded-2xl overflow-hidden relative"
+              style={{ border: "2px solid rgba(255,107,0,0.55)", boxShadow: "0 0 10px rgba(255,107,0,0.25)" }}>
+              <img src={snap.imageUrl} alt="" className="w-full h-full object-cover" />
+              {snap.streakDay >= 3 && (
+                <div className="absolute -top-1 -right-1 text-[11px] font-black w-5 h-5 rounded-full flex items-center justify-center"
+                  style={{ background: "linear-gradient(135deg,#ff6b00,#ff0050)" }}>
+                  🔥
+                </div>
+              )}
+            </div>
+            <p className="text-white/45 text-[10px] font-bold truncate w-16 text-center">
+              {snap.authorName?.split(" ")[0] || "طالب"}
+            </p>
+            {snap.streakDay > 1 && (
+              <span className="text-[9px] text-orange-400/80 font-black -mt-1">{snap.streakDay} يوم</span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      {/* Snap viewer */}
+      <AnimatePresence>
+        {viewingSnap && (
+          <motion.div
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center"
+            style={{ background: "rgba(0,0,0,0.92)" }}
+            onClick={() => setViewingSnap(null)}
+          >
+            <motion.div
+              initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }}
+              className="relative max-w-sm w-full mx-4"
+              onClick={e => e.stopPropagation()}
+            >
+              <img src={viewingSnap.imageUrl} alt="" className="w-full rounded-3xl object-contain max-h-[70vh]" />
+              <div className="absolute bottom-0 left-0 right-0 p-4 rounded-b-3xl"
+                style={{ background: "linear-gradient(transparent,rgba(0,0,0,0.85))" }}>
+                <div className="flex items-center gap-2 mb-1">
+                  <div className="w-7 h-7 rounded-full overflow-hidden border border-white/20">
+                    {viewingSnap.authorPhoto
+                      ? <img src={viewingSnap.authorPhoto} alt="" className="w-full h-full object-cover" />
+                      : <div className="w-full h-full bg-white/20 flex items-center justify-center text-xs font-black text-white">{viewingSnap.authorName?.[0]}</div>}
+                  </div>
+                  <span className="text-white font-bold text-sm">{viewingSnap.authorName}</span>
+                  {viewingSnap.streakDay > 1 && (
+                    <span className="text-orange-400 text-xs font-black">🔥 {viewingSnap.streakDay} يوم</span>
+                  )}
+                </div>
+                {viewingSnap.caption && (
+                  <p className="text-white/70 text-sm" dir="rtl">{viewingSnap.caption}</p>
+                )}
+              </div>
+              <button
+                onClick={() => setViewingSnap(null)}
+                className="absolute top-3 left-3 w-9 h-9 rounded-full bg-black/70 flex items-center justify-center"
+              >
+                <X className="w-5 h-5 text-white" />
+              </button>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </>
+  );
+}
+
+/* ═══════════════════════════════════════════════
+   COMMENTS SHEET
+═══════════════════════════════════════════════ */
+function CommentsSheet({ postId, commentsCount, onClose }: { postId: number; commentsCount: number; onClose: () => void }) {
   const { user } = useAuth();
   const [comments, setComments] = useState<any[]>([]);
+  const [loading, setLoading]   = useState(true);
   const [newComment, setNewComment] = useState("");
-  const [sending, setSending] = useState(false);
+  const [sending, setSending]   = useState(false);
+  const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     authFetch(`${BASE}/api/social/posts/${postId}/comments`)
       .then(r => r.json())
-      .then(d => setComments(d.comments || []));
+      .then(d => { setComments(d.comments || []); setLoading(false); });
   }, [postId]);
 
-  async function sendComment() {
+  const sendComment = async () => {
     if (!newComment.trim()) return;
     setSending(true);
     const res = await authFetch(`${BASE}/api/social/posts/${postId}/comments`, {
@@ -123,32 +464,29 @@ function CommentsSheet({ postId, onClose }: { postId: number; onClose: () => voi
       const enriched = { ...data.comment, authorName: user?.fullName, authorPhoto: (user as any)?.profilePhoto };
       setComments(prev => [...prev, enriched]);
       setNewComment("");
+      setTimeout(() => listRef.current?.scrollTo({ top: 99999, behavior: "smooth" }), 100);
     }
     setSending(false);
-  }
+  };
 
   return (
     <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
       className="fixed inset-0 z-50 flex items-end justify-center"
       style={{ background: "rgba(0,0,0,0.7)", backdropFilter: "blur(8px)" }}
       onClick={e => { if (e.target === e.currentTarget) onClose(); }}
     >
       <motion.div
-        initial={{ y: "100%" }}
-        animate={{ y: 0 }}
-        exit={{ y: "100%" }}
+        initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }}
         transition={{ type: "spring", damping: 28, stiffness: 300 }}
         className="w-full max-w-md rounded-t-[32px] overflow-hidden flex flex-col"
         style={{
-          maxHeight: "75vh",
-          background: "linear-gradient(180deg, rgba(12,15,40,0.98) 0%, rgba(4,7,26,0.98) 100%)",
+          maxHeight: "80vh",
+          background: "linear-gradient(180deg,rgba(12,15,40,0.99) 0%,rgba(4,7,26,0.99) 100%)",
           border: "1px solid rgba(255,255,255,0.08)",
-          boxShadow: "0 -20px 60px rgba(0,0,0,0.5)",
         }}
       >
+        {/* Header */}
         <div className="p-4 border-b border-white/5 flex items-center justify-between shrink-0">
           <h3 className="text-white font-black">التعليقات ({comments.length})</h3>
           <button onClick={onClose} className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center">
@@ -156,11 +494,17 @@ function CommentsSheet({ postId, onClose }: { postId: number; onClose: () => voi
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4 space-y-3">
-          {comments.length === 0 && (
-            <div className="text-center py-8">
+        {/* List */}
+        <div ref={listRef} className="flex-1 overflow-y-auto p-4 space-y-3">
+          {loading && (
+            <div className="flex justify-center py-8">
+              <Loader2 className="w-6 h-6 text-white/30 animate-spin" />
+            </div>
+          )}
+          {!loading && comments.length === 0 && (
+            <div className="text-center py-10">
               <MessageCircle className="w-10 h-10 text-white/10 mx-auto mb-2" />
-              <p className="text-white/30 text-sm">لا يوجد تعليقات بعد</p>
+              <p className="text-white/30 text-sm">كن أول من يعلق!</p>
             </div>
           )}
           {comments.map(c => (
@@ -171,32 +515,40 @@ function CommentsSheet({ postId, onClose }: { postId: number; onClose: () => voi
                   : <div className="w-full h-full bg-white/10 flex items-center justify-center text-white text-xs font-black">{c.authorName?.[0] || "؟"}</div>}
               </div>
               <div className="flex-1 min-w-0">
-                <div className="rounded-2xl rounded-tr-sm px-3 py-2" style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.06)" }}>
-                  <p className="text-white/80 text-xs font-bold mb-1">{c.authorName || "طالب"}</p>
+                <div className="rounded-2xl rounded-tr-sm px-3 py-2.5"
+                  style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.06)" }}>
+                  <p className="text-white/70 text-xs font-bold mb-1">{c.authorName || "طالب"}</p>
                   <p className="text-white text-sm leading-relaxed" dir="rtl">{c.content}</p>
                 </div>
-                <p className="text-white/25 text-xs mt-1 mr-2">{timeAgo(c.createdAt)}</p>
+                <p className="text-white/25 text-[10px] mt-1 mr-1">{timeAgo(c.createdAt)}</p>
               </div>
             </div>
           ))}
         </div>
 
-        <div className="p-4 border-t border-white/5 flex gap-2 items-center shrink-0">
+        {/* Input */}
+        <div className="p-4 border-t border-white/5 flex gap-2 items-center shrink-0"
+          style={{ paddingBottom: "max(16px, env(safe-area-inset-bottom))" }}>
+          <div className="w-8 h-8 rounded-full overflow-hidden border border-white/10 shrink-0">
+            {(user as any)?.profilePhoto
+              ? <img src={(user as any).profilePhoto} alt="" className="w-full h-full object-cover" />
+              : <div className="w-full h-full bg-white/15 flex items-center justify-center text-white text-xs font-black">{user?.fullName?.[0] || "؟"}</div>}
+          </div>
           <input
             value={newComment}
             onChange={e => setNewComment(e.target.value)}
-            onKeyDown={e => e.key === "Enter" && !e.shiftKey && sendComment()}
+            onKeyDown={e => e.key === "Enter" && !e.shiftKey && !sending && sendComment()}
             placeholder="اكتب تعليق..."
-            className="flex-1 bg-white/5 border border-white/10 rounded-xl px-3 py-2.5 text-white text-sm placeholder-white/30 focus:outline-none focus:border-blue-500/40"
+            className="flex-1 bg-white/5 border border-white/10 rounded-xl px-3 py-2.5 text-white text-sm placeholder-white/25 focus:outline-none focus:border-blue-500/40"
             dir="rtl"
           />
           <button
             onClick={sendComment}
             disabled={!newComment.trim() || sending}
             className="w-10 h-10 rounded-xl flex items-center justify-center disabled:opacity-40"
-            style={{ background: "linear-gradient(135deg, #3b0ff5, #00b4f5)" }}
+            style={{ background: "linear-gradient(135deg,#3b0ff5,#00b4f5)" }}
           >
-            <Send className="w-4 h-4 text-white" />
+            {sending ? <Loader2 className="w-4 h-4 text-white animate-spin" /> : <Send className="w-4 h-4 text-white" />}
           </button>
         </div>
       </motion.div>
@@ -204,33 +556,36 @@ function CommentsSheet({ postId, onClose }: { postId: number; onClose: () => voi
   );
 }
 
-/* ─── Post Card ─────────────────────────────────────────────────────────── */
+/* ═══════════════════════════════════════════════
+   POST CARD
+═══════════════════════════════════════════════ */
 function PostCard({ post, onDelete }: { post: any; onDelete: (id: number) => void }) {
   const { user } = useAuth();
-  const [liked, setLiked] = useState(post.liked);
-  const [likesCount, setLikesCount] = useState(post.likesCount);
+  const [liked, setLiked]         = useState(post.liked ?? false);
+  const [likesCount, setLikesCount] = useState(post.likesCount ?? 0);
+  const [commentsCount, setCommentsCount] = useState(post.commentsCount ?? 0);
   const [showComments, setShowComments] = useState(false);
-  const [showMenu, setShowMenu] = useState(false);
+  const [showMenu, setShowMenu]   = useState(false);
+  const [imgExpanded, setImgExpanded] = useState(false);
+  const isOwner = (user as any)?.id === post.authorId;
 
-  async function toggleLike() {
-    const newLiked = !liked;
-    setLiked(newLiked);
-    setLikesCount((prev: number) => prev + (newLiked ? 1 : -1));
+  const toggleLike = async () => {
+    const next = !liked;
+    setLiked(next);
+    setLikesCount((p: number) => p + (next ? 1 : -1));
     await authFetch(`${BASE}/api/social/posts/${post.id}/like`, { method: "POST" });
-  }
+  };
 
-  async function deletePost() {
+  const deletePost = async () => {
+    if (!confirm("هل أنت متأكد من حذف المنشور؟")) return;
     await authFetch(`${BASE}/api/social/posts/${post.id}`, { method: "DELETE" });
     onDelete(post.id);
-  }
-
-  const isOwner = user?.id === post.authorId;
+  };
 
   return (
     <>
       <motion.div
-        initial={{ opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
+        initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }}
         className="rounded-3xl overflow-hidden"
         style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}
       >
@@ -239,22 +594,30 @@ function PostCard({ post, onDelete }: { post: any; onDelete: (id: number) => voi
           <div className="w-10 h-10 rounded-full overflow-hidden border border-white/10 flex-shrink-0">
             {post.authorPhoto
               ? <img src={post.authorPhoto} alt="" className="w-full h-full object-cover" />
-              : <div className="w-full h-full bg-white/10 flex items-center justify-center text-white font-black">{post.authorName?.[0] || "؟"}</div>}
+              : <div className="w-full h-full flex items-center justify-center text-white font-black text-sm"
+                  style={{ background: "linear-gradient(135deg,#7c3aed,#ec4899)" }}>
+                  {post.authorName?.[0] || "؟"}
+                </div>}
           </div>
           <div className="flex-1 min-w-0">
             <p className="text-white font-black text-sm">{post.authorName || "طالب"}</p>
-            <p className="text-white/35 text-xs">{post.authorGrade || ""} · {timeAgo(post.createdAt)}</p>
+            <p className="text-white/30 text-[11px]">
+              {post.authorGrade && <span>{post.authorGrade} · </span>}
+              {timeAgo(post.createdAt)}
+            </p>
           </div>
           {isOwner && (
             <div className="relative">
-              <button onClick={() => setShowMenu(m => !m)} className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-white/10 transition-colors">
-                <MoreVertical className="w-4 h-4 text-white/50" />
+              <button onClick={() => setShowMenu(m => !m)}
+                className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-white/10 transition-colors">
+                <MoreVertical className="w-4 h-4 text-white/40" />
               </button>
               {showMenu && (
-                <div className="absolute left-0 top-10 z-10 rounded-2xl overflow-hidden" style={{ background: "rgba(12,15,40,0.95)", border: "1px solid rgba(255,255,255,0.1)", minWidth: 140 }}>
-                  <button onClick={() => { deletePost(); setShowMenu(false); }} className="flex items-center gap-2 w-full px-4 py-3 text-red-400 hover:bg-red-500/10 text-sm font-bold">
-                    <Trash2 className="w-4 h-4" />
-                    حذف المنشور
+                <div className="absolute left-0 top-9 z-10 rounded-2xl overflow-hidden shadow-xl"
+                  style={{ background: "rgba(12,15,40,0.97)", border: "1px solid rgba(255,255,255,0.1)", minWidth: 150 }}>
+                  <button onClick={() => { deletePost(); setShowMenu(false); }}
+                    className="flex items-center gap-2 w-full px-4 py-3 text-red-400 hover:bg-red-500/10 text-sm font-bold">
+                    <Trash2 className="w-4 h-4" /> حذف المنشور
                   </button>
                 </div>
               )}
@@ -262,31 +625,33 @@ function PostCard({ post, onDelete }: { post: any; onDelete: (id: number) => voi
           )}
         </div>
 
-        {/* Content */}
-        <div className="px-4 pb-3">
-          <p className="text-white/90 text-sm leading-relaxed" dir="rtl">{post.content}</p>
-        </div>
+        {/* Text */}
+        {post.content && (
+          <div className="px-4 pb-3">
+            <p className="text-white/90 text-sm leading-relaxed" dir="rtl">{post.content}</p>
+          </div>
+        )}
 
         {/* Image */}
         {post.imageUrl && (
-          <div className="mx-4 mb-3 rounded-2xl overflow-hidden">
-            <img src={post.imageUrl} alt="" className="w-full object-cover max-h-64" />
+          <div
+            className="mx-3 mb-3 rounded-2xl overflow-hidden cursor-pointer"
+            onClick={() => setImgExpanded(true)}
+          >
+            <img src={post.imageUrl} alt="" className="w-full object-cover max-h-72" />
           </div>
         )}
 
         {/* Actions */}
-        <div className="flex items-center gap-4 px-4 py-3 border-t border-white/5">
-          <button
-            onClick={toggleLike}
-            className="flex items-center gap-1.5 transition-all active:scale-90"
-          >
-            <motion.div animate={liked ? { scale: [1, 1.4, 1] } : {}} transition={{ duration: 0.3 }}>
+        <div className="flex items-center gap-5 px-4 py-3 border-t border-white/5">
+          <button onClick={toggleLike} className="flex items-center gap-1.5 transition-all active:scale-90">
+            <motion.div animate={liked ? { scale: [1, 1.5, 1] } : {}} transition={{ duration: 0.3 }}>
               <Heart
                 className="w-5 h-5"
                 style={{
                   fill: liked ? "#f43f5e" : "none",
                   color: liked ? "#f43f5e" : "rgba(255,255,255,0.35)",
-                  filter: liked ? "drop-shadow(0 0 6px rgba(244,63,94,0.6))" : "none",
+                  filter: liked ? "drop-shadow(0 0 5px rgba(244,63,94,0.6))" : "none",
                 }}
               />
             </motion.div>
@@ -297,95 +662,160 @@ function PostCard({ post, onDelete }: { post: any; onDelete: (id: number) => voi
 
           <button
             onClick={() => setShowComments(true)}
-            className="flex items-center gap-1.5"
+            className="flex items-center gap-1.5 transition-all active:scale-90"
           >
             <MessageCircle className="w-5 h-5 text-white/35" />
-            <span className="text-white/35 text-xs font-bold">{post.commentsCount}</span>
+            <span className="text-white/35 text-xs font-bold">{commentsCount}</span>
           </button>
         </div>
       </motion.div>
 
+      {/* Full screen image */}
       <AnimatePresence>
-        {showComments && <CommentsSheet postId={post.id} onClose={() => setShowComments(false)} />}
+        {imgExpanded && post.imageUrl && (
+          <motion.div
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/92"
+            onClick={() => setImgExpanded(false)}
+          >
+            <img src={post.imageUrl} alt="" className="max-w-full max-h-full object-contain" />
+            <button className="absolute top-5 left-5 w-10 h-10 rounded-full bg-white/10 flex items-center justify-center"
+              onClick={() => setImgExpanded(false)}>
+              <X className="w-5 h-5 text-white" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Comments */}
+      <AnimatePresence>
+        {showComments && (
+          <CommentsSheet
+            postId={post.id}
+            commentsCount={commentsCount}
+            onClose={() => {
+              setShowComments(false);
+              authFetch(`${BASE}/api/social/posts/${post.id}/comments`)
+                .then(r => r.json())
+                .then(d => setCommentsCount(d.comments?.length ?? commentsCount));
+            }}
+          />
+        )}
       </AnimatePresence>
     </>
   );
 }
 
-/* ─── Main Feed Tab ─────────────────────────────────────────────────────── */
+/* ═══════════════════════════════════════════════
+   MAIN FEED TAB
+═══════════════════════════════════════════════ */
 export function FeedTab() {
   const { user } = useAuth();
-  const [posts, setPosts] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [posts, setPosts]           = useState<any[]>([]);
+  const [loading, setLoading]       = useState(true);
+  const [snaps, setSnaps]           = useState<any[]>([]);
   const [showCreate, setShowCreate] = useState(false);
-  const [hasMore, setHasMore] = useState(true);
-  const [snaps, setSnaps] = useState<any[]>([]);
-
-  const BASE_URL = import.meta.env.BASE_URL.replace(/\/$/, "");
+  const [showSnap, setShowSnap]     = useState(false);
+  const [mySnapped, setMySnapped]   = useState(false);
+  const [myStreak, setMyStreak]     = useState(0);
 
   useEffect(() => {
-    authFetch(`${BASE_URL}/api/social/feed?page=1`)
+    authFetch(`${BASE}/api/social/feed?page=1`)
       .then(r => r.json())
-      .then(d => {
-        setPosts(d.posts || []);
-        setHasMore(d.hasMore);
-        setLoading(false);
-      })
+      .then(d => { setPosts(d.posts || []); setLoading(false); })
       .catch(() => setLoading(false));
 
-    authFetch(`${BASE_URL}/api/social/snaps`)
+    authFetch(`${BASE}/api/social/snaps`)
       .then(r => r.json())
       .then(d => setSnaps(d.snaps || []));
+
+    authFetch(`${BASE}/api/social/my-snap-status`)
+      .then(r => r.json())
+      .then(d => { setMySnapped(d.hasSnappedToday); setMyStreak(d.currentStreak ?? 0); });
   }, []);
 
-  function onCreated(post: any) {
-    const enriched = { ...post, authorName: user?.fullName, authorPhoto: (user as any)?.profilePhoto, authorId: user?.id, likesCount: 0, commentsCount: 0, liked: false };
+  const onPostCreated = (post: any) => {
+    const enriched = {
+      ...post,
+      authorName: user?.fullName,
+      authorPhoto: (user as any)?.profilePhoto,
+      authorId: (user as any)?.id,
+      likesCount: 0,
+      commentsCount: 0,
+      liked: false,
+    };
     setPosts(prev => [enriched, ...prev]);
-  }
+  };
+
+  const onSnapped = (snap: any) => {
+    setMySnapped(true);
+    setMyStreak(snap.streakDay);
+    setSnaps(prev => [{ ...snap, authorName: user?.fullName, authorPhoto: (user as any)?.profilePhoto, authorId: (user as any)?.id }, ...prev]);
+  };
 
   return (
     <div className="space-y-4 pb-4">
-      {/* Header */}
+
+      {/* ── Header ── */}
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-xl font-black text-white">الساحة</h2>
-          <p className="text-white/35 text-xs mt-0.5">شارك لحظاتك مع زملائك</p>
+          <p className="text-white/35 text-xs mt-0.5">شارك مع زملائك</p>
         </div>
         <button
           onClick={() => setShowCreate(true)}
           className="flex items-center gap-1.5 px-4 py-2.5 rounded-2xl font-black text-sm text-white"
-          style={{ background: "linear-gradient(135deg, #3b0ff5, #00b4f5)", boxShadow: "0 4px 16px rgba(59,11,245,0.4)" }}
+          style={{ background: "linear-gradient(135deg,#3b0ff5,#00b4f5)", boxShadow: "0 4px 16px rgba(59,11,245,0.4)" }}
         >
-          <Plus className="w-4 h-4" />
-          منشور
+          <Plus className="w-4 h-4" /> منشور
         </button>
       </div>
 
-      {/* Snaps Row */}
-      {snaps.length > 0 && (
-        <div>
-          <p className="text-white/50 text-xs font-bold mb-2 flex items-center gap-1">
-            <Flame className="w-3.5 h-3.5 text-orange-400" />
-            لحظات اليوم
-          </p>
-          <div className="flex gap-3 overflow-x-auto pb-2 scrollbar-none">
-            {snaps.slice(0, 12).map(snap => (
-              <div key={snap.id} className="flex-shrink-0 flex flex-col items-center gap-1.5">
-                <div className="w-16 h-16 rounded-2xl overflow-hidden relative"
-                  style={{ border: "2px solid rgba(255,107,0,0.5)", boxShadow: "0 0 12px rgba(255,107,0,0.3)" }}>
-                  <img src={snap.imageUrl} alt="" className="w-full h-full object-cover" />
-                  <div className="absolute -bottom-1 -right-1 text-xs bg-orange-500 text-white rounded-full w-5 h-5 flex items-center justify-center font-black text-[9px]">
-                    {snap.streakDay}
-                  </div>
-                </div>
-                <p className="text-white/50 text-[10px] font-bold truncate w-16 text-center">{snap.authorName?.split(" ")[0] || "طالب"}</p>
-              </div>
-            ))}
-          </div>
+      {/* ── Daily Snap stories row ── */}
+      <div className="rounded-3xl p-4"
+        style={{ background: "rgba(255,107,0,0.05)", border: "1px solid rgba(255,107,0,0.15)" }}>
+        <div className="flex items-center gap-2 mb-3">
+          <Flame className="w-4 h-4 text-orange-400" />
+          <span className="text-sm font-black text-white">سنابات اليوم</span>
+          <span className="text-white/30 text-xs mr-auto">
+            {snaps.length} سناب
+          </span>
         </div>
+        <SnapStoriesRow
+          snaps={snaps}
+          mySnapped={mySnapped}
+          myStreak={myStreak}
+          onAddSnap={() => setShowSnap(true)}
+        />
+      </div>
+
+      {/* ── Streak banner if not snapped ── */}
+      {!mySnapped && (
+        <motion.button
+          onClick={() => setShowSnap(true)}
+          whileTap={{ scale: 0.98 }}
+          initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
+          className="w-full rounded-2xl p-4 flex items-center gap-3 text-right"
+          style={{
+            background: "linear-gradient(135deg,rgba(255,107,0,0.12),rgba(255,0,80,0.08))",
+            border: "1px solid rgba(255,107,0,0.3)",
+          }}
+        >
+          <div className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0"
+            style={{ background: "linear-gradient(135deg,#ff6b00,#ff0050)", boxShadow: "0 0 16px rgba(255,107,0,0.45)" }}>
+            <Flame className="w-5 h-5 text-white" />
+          </div>
+          <div className="flex-1 text-right">
+            <p className="text-white font-black text-sm">📸 سناب اليوم!</p>
+            <p className="text-white/45 text-xs mt-0.5">
+              {myStreak > 0 ? `سلسلتك ${myStreak} يوم — لا تكسرها!` : "ابدأ سلسلة المذاكرة اليومية"}
+            </p>
+          </div>
+          <div className="text-orange-400 text-sm font-black">+1 🔥</div>
+        </motion.button>
       )}
 
-      {/* Create Post quick entry */}
+      {/* ── Quick post composer ── */}
       <button
         onClick={() => setShowCreate(true)}
         className="w-full rounded-2xl p-3.5 flex items-center gap-3 text-right"
@@ -394,35 +824,50 @@ export function FeedTab() {
         <div className="w-9 h-9 rounded-full overflow-hidden border border-white/10 flex-shrink-0">
           {(user as any)?.profilePhoto
             ? <img src={(user as any).profilePhoto} alt="" className="w-full h-full object-cover" />
-            : <div className="w-full h-full bg-white/10 flex items-center justify-center text-white font-black text-sm">{user?.fullName?.[0] || "؟"}</div>}
+            : <div className="w-full h-full flex items-center justify-center text-white font-black text-sm"
+                style={{ background: "linear-gradient(135deg,#7c3aed,#ec4899)" }}>{user?.fullName?.[0] || "؟"}</div>}
         </div>
-        <span className="text-white/30 text-sm">إيه الجديد؟ شارك أفكارك...</span>
+        <span className="text-white/25 text-sm flex-1 text-right">إيه الجديد؟ شارك أفكارك أو صورة...</span>
+        <div className="flex items-center gap-1.5">
+          <div className="w-7 h-7 rounded-lg bg-white/5 flex items-center justify-center">
+            <ImageIcon className="w-3.5 h-3.5 text-white/30" />
+          </div>
+          <div className="w-7 h-7 rounded-lg bg-white/5 flex items-center justify-center">
+            <Camera className="w-3.5 h-3.5 text-white/30" />
+          </div>
+        </div>
       </button>
 
-      {/* Posts */}
+      {/* ── Posts ── */}
       {loading ? (
         <div className="space-y-4">
           {[1, 2, 3].map(i => (
-            <div key={i} className="rounded-3xl p-4 animate-pulse" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.05)" }}>
+            <div key={i} className="rounded-3xl p-4 animate-pulse"
+              style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.05)" }}>
               <div className="flex items-center gap-3 mb-3">
                 <div className="w-10 h-10 rounded-full bg-white/10" />
-                <div className="flex-1 space-y-1.5">
+                <div className="flex-1 space-y-2">
                   <div className="h-3 bg-white/10 rounded-full w-1/3" />
-                  <div className="h-2 bg-white/5 rounded-full w-1/4" />
+                  <div className="h-2 bg-white/5 rounded-full w-1/5" />
                 </div>
               </div>
-              <div className="space-y-1.5">
+              <div className="space-y-2 mb-3">
                 <div className="h-3 bg-white/10 rounded-full" />
                 <div className="h-3 bg-white/5 rounded-full w-3/4" />
               </div>
+              <div className="h-36 bg-white/5 rounded-2xl" />
             </div>
           ))}
         </div>
       ) : posts.length === 0 ? (
         <div className="text-center py-16">
-          <div className="text-5xl mb-4">🏟️</div>
+          <div className="text-6xl mb-4">🏟️</div>
           <p className="text-white/30 font-bold text-lg">الساحة فاضية دلوقتي</p>
           <p className="text-white/20 text-sm mt-1">كن أول من ينشر!</p>
+          <button onClick={() => setShowCreate(true)} className="mt-4 px-6 py-2.5 rounded-2xl font-black text-sm text-white"
+            style={{ background: "linear-gradient(135deg,#3b0ff5,#00b4f5)" }}>
+            إنشاء منشور
+          </button>
         </div>
       ) : (
         <div className="space-y-4">
@@ -436,8 +881,18 @@ export function FeedTab() {
         </div>
       )}
 
+      {/* ── Modals ── */}
       <AnimatePresence>
-        {showCreate && <CreatePostModal onClose={() => setShowCreate(false)} onCreated={onCreated} />}
+        {showCreate && (
+          <CreatePostModal onClose={() => setShowCreate(false)} onCreated={onPostCreated} />
+        )}
+        {showSnap && (
+          <DailySnapModal
+            currentStreak={myStreak}
+            onClose={() => setShowSnap(false)}
+            onSnapped={onSnapped}
+          />
+        )}
       </AnimatePresence>
     </div>
   );
