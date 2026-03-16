@@ -10,16 +10,22 @@ export function usePWAInstall() {
   const [isInstallable, setIsInstallable] = useState(false);
   const [isInstalled, setIsInstalled] = useState(false);
   const [showModal, setShowModal] = useState(false);
+  const [isIOS, setIsIOS] = useState(false);
 
   useEffect(() => {
-    const isStandalone =
+    const standalone =
       window.matchMedia("(display-mode: standalone)").matches ||
       (window.navigator as any).standalone === true;
 
-    if (isStandalone) {
+    if (standalone) {
       setIsInstalled(true);
       return;
     }
+
+    const ios =
+      /iphone|ipad|ipod/i.test(navigator.userAgent) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    setIsIOS(ios);
 
     const handler = (e: Event) => {
       e.preventDefault();
@@ -64,5 +70,5 @@ export function usePWAInstall() {
     localStorage.setItem("pwa_install_dismissed", "true");
   };
 
-  return { isInstallable, isInstalled, showModal, install, dismiss, setShowModal };
+  return { isInstallable, isInstalled, showModal, install, dismiss, setShowModal, isIOS };
 }

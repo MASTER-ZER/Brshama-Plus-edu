@@ -576,7 +576,8 @@ const EGYPTIAN_GOVERNORATES_PROFILE = [
 
 function ProfileTab({ user, headers, setUser }: { user: any; headers: any; setUser: any }) {
   const { logout } = useAuth();
-  const { isInstallable, isInstalled, showModal, install, dismiss } = usePWAInstall();
+  const { isInstallable, isInstalled, showModal, install, dismiss, isIOS } = usePWAInstall();
+  const [showIOSGuide, setShowIOSGuide] = useState(false);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [photoUploading, setPhotoUploading] = useState(false);
@@ -844,25 +845,79 @@ function ProfileTab({ user, headers, setUser }: { user: any; headers: any; setUs
         </div>
       </div>
 
-      {/* ── PWA Install ── */}
-      {isInstallable && !isInstalled && (
-        <div className="rounded-3xl p-4 flex items-center gap-3"
-          style={{ background: "linear-gradient(135deg,rgba(59,11,245,0.1),rgba(0,180,245,0.07))", border: "1px solid rgba(59,11,245,0.3)" }}>
-          <div className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
-            style={{ background: "linear-gradient(135deg,#3b0ff5,#00b4f5)", boxShadow: "0 0 14px rgba(59,11,245,0.4)" }}>
-            <Smartphone className="w-5 h-5 text-white" />
+      {/* ── PWA Install ── always visible until installed ── */}
+      {!isInstalled ? (
+        <>
+          <div
+            className="rounded-3xl p-4 flex items-center gap-3 cursor-pointer active:scale-[0.98] transition-transform"
+            style={{ background: "linear-gradient(135deg,rgba(59,11,245,0.1),rgba(0,180,245,0.07))", border: "1px solid rgba(59,11,245,0.3)" }}
+            onClick={() => isInstallable ? install() : setShowIOSGuide(true)}
+          >
+            <div className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
+              style={{ background: "linear-gradient(135deg,#3b0ff5,#00b4f5)", boxShadow: "0 0 14px rgba(59,11,245,0.4)" }}>
+              <Smartphone className="w-5 h-5 text-white" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-white font-black text-sm">ثبّت التطبيق 📲</p>
+              <p className="text-white/40 text-xs">{isIOS ? "اضغط لعرض طريقة التثبيت" : "اشتغل بدون إنترنت وأسرع تحميل"}</p>
+            </div>
+            <div className="shrink-0 w-9 h-9 rounded-xl flex items-center justify-center"
+              style={{ background: "linear-gradient(135deg,#3b0ff5,#00b4f5)" }}>
+              <Download className="w-4 h-4 text-white" />
+            </div>
           </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-white font-black text-sm">ثبّت التطبيق</p>
-            <p className="text-white/35 text-xs">اشتغل بدون إنترنت</p>
-          </div>
-          <button onClick={install} className="shrink-0 px-3 py-2 rounded-xl font-black text-white text-xs"
-            style={{ background: "linear-gradient(135deg,#3b0ff5,#00b4f5)" }}>
-            <Download className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
-      {isInstalled && (
+
+          {/* iOS install guide sheet */}
+          <AnimatePresence>
+            {showIOSGuide && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="fixed inset-0 z-[200] flex items-end justify-center bg-black/70 backdrop-blur-sm p-4"
+                onClick={() => setShowIOSGuide(false)}
+              >
+                <motion.div
+                  initial={{ y: 60, opacity: 0 }}
+                  animate={{ y: 0, opacity: 1 }}
+                  exit={{ y: 60, opacity: 0 }}
+                  transition={{ type: "spring", bounce: 0.25 }}
+                  className="w-full max-w-sm rounded-3xl p-6 space-y-4"
+                  style={{ background: "rgba(16,16,28,0.97)", border: "1px solid rgba(255,255,255,0.1)" }}
+                  onClick={e => e.stopPropagation()}
+                >
+                  <div className="flex items-center gap-3 mb-2">
+                    <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" style={{ background: "linear-gradient(135deg,#3b0ff5,#00b4f5)" }}>
+                      <Smartphone className="w-5 h-5 text-white" />
+                    </div>
+                    <div>
+                      <p className="text-white font-black text-base">تثبيت التطبيق على iPhone</p>
+                      <p className="text-white/40 text-xs">3 خطوات بسيطة</p>
+                    </div>
+                  </div>
+                  {[
+                    { step: "١", icon: "⬆️", text: 'اضغط على زر المشاركة (Share) في الأسفل' },
+                    { step: "٢", icon: "📌", text: 'اختر "إضافة إلى الشاشة الرئيسية" (Add to Home Screen)' },
+                    { step: "٣", icon: "✅", text: 'اضغط "إضافة" وهيظهر على الشاشة زي أي تطبيق' },
+                  ].map(s => (
+                    <div key={s.step} className="flex items-start gap-3">
+                      <span className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-black shrink-0" style={{ background: "rgba(59,11,245,0.25)", color: "#7c8ff5", border: "1px solid rgba(59,11,245,0.4)" }}>{s.step}</span>
+                      <p className="text-white/80 text-sm leading-relaxed pt-0.5">{s.icon} {s.text}</p>
+                    </div>
+                  ))}
+                  <button
+                    onClick={() => setShowIOSGuide(false)}
+                    className="w-full py-3 rounded-2xl font-black text-white text-sm mt-2"
+                    style={{ background: "linear-gradient(135deg,#3b0ff5,#00b4f5)" }}
+                  >
+                    فهمت ✓
+                  </button>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </>
+      ) : (
         <div className="rounded-2xl p-3 flex items-center gap-2"
           style={{ background: "rgba(34,197,94,0.07)", border: "1px solid rgba(34,197,94,0.2)" }}>
           <Smartphone className="w-4 h-4 text-green-400 shrink-0" />
