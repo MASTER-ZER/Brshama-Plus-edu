@@ -98,14 +98,10 @@ export default function Landing() {
       setLoading(true);
       setError(null);
       try {
-        const userInfoRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
-          headers: { Authorization: `Bearer ${tokenResponse.access_token}` },
-        });
-        const userInfo = await userInfoRes.json();
         const res = await fetch("/api/auth/google-token", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ accessToken: tokenResponse.access_token, userInfo }),
+          body: JSON.stringify({ accessToken: tokenResponse.access_token }),
         });
         const data = await res.json();
         if (!res.ok) { setError(data.message || "حدث خطأ، يرجى المحاولة مرة أخرى"); return; }

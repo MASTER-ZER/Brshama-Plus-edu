@@ -168,11 +168,12 @@ function buildUserResponse(user: any) {
 }
 
 router.post("/google-token", async (req, res) => {
-  const { accessToken, userInfo } = req.body;
-  if (!accessToken || !userInfo?.sub || !userInfo?.email) {
-    return res.status(400).json({ error: "Bad Request", message: "Access token and user info required" });
+  const { accessToken } = req.body;
+  if (!accessToken) {
+    return res.status(400).json({ error: "Bad Request", message: "Access token required" });
   }
 
+  let userInfo: any;
   try {
     const verifyRes = await fetch(`https://www.googleapis.com/oauth2/v3/userinfo`, {
       headers: { Authorization: `Bearer ${accessToken}` },
@@ -180,12 +181,13 @@ router.post("/google-token", async (req, res) => {
     if (!verifyRes.ok) {
       return res.status(401).json({ error: "Unauthorized", message: "Invalid Google access token" });
     }
-    const verified = await verifyRes.json();
-    if (verified.sub !== userInfo.sub) {
-      return res.status(401).json({ error: "Unauthorized", message: "Token mismatch" });
-    }
+    userInfo = await verifyRes.json();
   } catch {
     return res.status(401).json({ error: "Unauthorized", message: "Could not verify Google token" });
+  }
+
+  if (!userInfo?.sub || !userInfo?.email) {
+    return res.status(400).json({ error: "Bad Request", message: "Could not get user info from Google" });
   }
 
   const { sub: googleId, email, name, picture } = userInfo;
