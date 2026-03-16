@@ -45,22 +45,36 @@ artifacts-monorepo/
 
 ## Features
 
-### Student App
-- Auth: Register/Login with email+password (no verification required)
+### Student App (Mobile-First PWA)
+- Auth: Register/Login with email+password or Google OAuth
 - Onboarding: Collect fullName, age, grade, semester, phone
+- **Floating Liquid Glass Bottom Navigation** with 5 tabs:
+  - الساحة (Feed) — social feed with posts, likes, comments, daily snaps
+  - المتصدرين (Leaderboard) — ranked by XP from quizzes + competitions
+  - بروفايلي (Profile — CENTER) — profile, courses, subscriptions
+  - المجتمع (Community) — polls/surveys between students
+  - مسابقات (Competitions) — competitive quizzes
 - 3D Netflix-style course carousel
 - Manual payment flow (Vodafone Cash, InstaPay)
-- YouTube video player with focus mode (dark overlay)
-- Protected slides viewer with watermark (name + phone)
+- YouTube video player with focus mode
+- Protected slides viewer with watermark
 - MCQ quiz engine with timer and statistics
+- **Social Feed**: Create posts, like/comment, view daily snaps (streak system)
+- **Community Polls**: Create and vote on polls
+- **Daily Snaps**: Snapchat-style daily study moments with fire streak counter
+- **Chat System**: Student-to-student messaging with request/accept flow
+- **Blocking**: Full block system
+- PWA install modal + service worker
+- Gemini AI integration (chat/exam/explain)
 
 ### Admin Dashboard (dark theme)
 - Financial stats (revenue today/week/month)
-- User management with ban/unban
+- User management with ban/unban + ban reason
 - Pending payment approvals with screenshot viewer
 - Content tree: Grade → Courses → Units → Lessons
 - Lesson editor: YouTube URL, slides, quiz builder
 - Payment methods management
+- **Social Moderation Panel**: View/hide/delete all posts and daily snaps
 
 ## Database Schema
 

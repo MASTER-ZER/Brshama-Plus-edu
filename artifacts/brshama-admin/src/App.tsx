@@ -12,6 +12,7 @@ import Competitions from "@/pages/Competitions";
 import AdminManagement from "@/pages/AdminManagement";
 import Coupons from "@/pages/Coupons";
 import Settings from "@/pages/Settings";
+import SocialModeration from "@/pages/SocialModeration";
 
 const queryClient = new QueryClient();
 
@@ -28,6 +29,7 @@ function Router() {
       <Route path="/admins" component={AdminManagement} />
       <Route path="/coupons" component={Coupons} />
       <Route path="/settings" component={Settings} />
+      <Route path="/social" component={SocialModeration} />
     </Switch>
   );
 }

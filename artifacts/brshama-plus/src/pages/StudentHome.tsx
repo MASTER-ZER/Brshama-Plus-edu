@@ -14,6 +14,10 @@ import { StudentLayout } from "@/components/layout/StudentLayout";
 import { formatEGP, cn } from "@/lib/utils";
 import { usePWAInstall } from "@/hooks/use-pwa-install";
 import { PWAInstallModal } from "@/components/PWAInstallModal";
+import { BottomNav, type BottomTab } from "@/components/layout/BottomNav";
+import { FeedTab } from "./tabs/FeedTab";
+import { LeaderboardTab } from "./tabs/LeaderboardTab";
+import { CommunityTab } from "./tabs/CommunityTab";
 
 const EGYPTIAN_GOVERNORATES = [
   "القاهرة", "الجيزة", "الإسكندرية", "الدقهلية", "البحيرة", "الفيوم",
@@ -23,7 +27,7 @@ const EGYPTIAN_GOVERNORATES = [
   "قنا", "شمال سيناء", "سوهاج", "البحر الأحمر",
 ];
 
-type Tab = "courses" | "subscriptions" | "competitions" | "profile";
+type Tab = BottomTab | "courses" | "subscriptions";
 
 /* ── Subject Power themes (neon per subject) ─── */
 const POWER_THEMES = [
@@ -77,82 +81,116 @@ const POWER_THEMES = [
   },
 ];
 
-const TABS = [
-  { key: "courses" as Tab,       label: "المواد",    icon: BookOpen, color: "from-blue-500 to-cyan-400",   glow: "#3b82f6" },
-  { key: "subscriptions" as Tab, label: "رحلاتي",    icon: Trophy,   color: "from-amber-500 to-orange-400", glow: "#f59e0b" },
-  { key: "competitions" as Tab,  label: "مسابقات",   icon: Medal,    color: "from-rose-500 to-pink-400",    glow: "#f43f5e" },
-  { key: "profile" as Tab,       label: "بطاقتي",    icon: Shield,   color: "from-purple-500 to-violet-400",glow: "#8b5cf6" },
-];
-
 export default function StudentHome() {
   const { user, setUser } = useAuth();
   const headers = useAuthHeaders();
-  const [activeTab, setActiveTab] = useState<Tab>("courses");
+  const [activeTab, setActiveTab] = useState<BottomTab>("feed");
 
   const { data: courses, isLoading: coursesLoading } = useGetCourses(
     { grade: user?.grade || undefined },
     { ...headers, query: { enabled: !!user } }
   );
 
+  // Fetch streak for bottom nav badge
+  const [streak, setStreak] = useState(0);
+  useEffect(() => {
+    if (!user) return;
+    fetch(`${import.meta.env.BASE_URL.replace(/\/$/, "")}/api/student/my-stats`, { headers })
+      .then(r => r.json())
+      .then(d => { if (d.streak) setStreak(d.streak); })
+      .catch(() => {});
+  }, [user]);
+
   return (
     <StudentLayout>
-      {/* ── Gamer Tab Bar ─────────────────────────────── */}
-      <div className="flex gap-2 mb-8">
-        {TABS.map(({ key, label, icon: Icon, color, glow }) => (
+      {/* ── Main scrollable content ── */}
+      <div className="pb-28">
+        <AnimatePresence mode="wait">
+          {activeTab === "feed" && (
+            <motion.div key="feed" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }} transition={{ duration: 0.22 }}>
+              <FeedTab />
+            </motion.div>
+          )}
+          {activeTab === "leaderboard" && (
+            <motion.div key="leaderboard" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }} transition={{ duration: 0.22 }}>
+              <LeaderboardTab />
+            </motion.div>
+          )}
+          {activeTab === "profile" && (
+            <motion.div key="profile" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }} transition={{ duration: 0.22 }}>
+              <ProfileHomeTab user={user} headers={headers} setUser={setUser} courses={courses} coursesLoading={coursesLoading} />
+            </motion.div>
+          )}
+          {activeTab === "community" && (
+            <motion.div key="community" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }} transition={{ duration: 0.22 }}>
+              <CommunityTab />
+            </motion.div>
+          )}
+          {activeTab === "competitions" && (
+            <motion.div key="competitions" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }} transition={{ duration: 0.22 }}>
+              <CompetitionsTab />
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+
+      {/* ── Bottom Nav ── */}
+      <BottomNav active={activeTab} onChange={setActiveTab} streak={streak} />
+    </StudentLayout>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════
+   PROFILE HOME TAB — combines Profile + Courses + Subscriptions
+═══════════════════════════════════════════════════════════ */
+function ProfileHomeTab({ user, headers, setUser, courses, coursesLoading }: {
+  user: any; headers: any; setUser: any; courses: any[] | undefined; coursesLoading: boolean;
+}) {
+  const [section, setSection] = useState<"profile" | "courses" | "subscriptions">("profile");
+
+  return (
+    <div className="space-y-4">
+      {/* Sub-tab pills */}
+      <div className="flex gap-2">
+        {[
+          { key: "profile" as const,       label: "بروفايلي",    color: "#8b5cf6", bg: "rgba(139,92,246,0.12)" },
+          { key: "courses" as const,        label: "المواد",      color: "#3b82f6", bg: "rgba(59,130,246,0.12)" },
+          { key: "subscriptions" as const,  label: "رحلاتي",     color: "#f59e0b", bg: "rgba(245,158,11,0.12)" },
+        ].map(({ key, label, color, bg }) => (
           <button
             key={key}
-            onClick={() => setActiveTab(key)}
-            className={cn(
-              "relative flex-1 flex flex-col items-center gap-1.5 py-3 px-2 rounded-[20px] font-bold text-xs transition-all duration-300 overflow-hidden border",
-              activeTab === key
-                ? "border-white/20 text-white scale-105"
-                : "border-white/[0.05] text-white/35 hover:text-white/60 hover:border-white/10 bg-white/[0.02]"
-            )}
-            style={activeTab === key ? { boxShadow: `0 0 20px ${glow}40, 0 4px 20px rgba(0,0,0,0.4)` } : {}}
+            onClick={() => setSection(key)}
+            className="flex-1 py-2.5 rounded-2xl font-black text-xs transition-all duration-200"
+            style={{
+              background: section === key ? bg : "rgba(255,255,255,0.03)",
+              color: section === key ? color : "rgba(255,255,255,0.35)",
+              border: `1px solid ${section === key ? color + "40" : "rgba(255,255,255,0.06)"}`,
+              boxShadow: section === key ? `0 0 16px ${color}20` : "none",
+            }}
           >
-            {activeTab === key && (
-              <motion.div
-                layoutId="tab-bg"
-                className={`absolute inset-0 bg-gradient-to-br ${color} opacity-25`}
-                style={{ backdropFilter: "blur(4px)" }}
-                transition={{ type: "spring", bounce: 0.2, duration: 0.5 }}
-              />
-            )}
-            <Icon className="w-5 h-5 relative z-10" />
-            <span className="relative z-10 font-black">{label}</span>
-            {activeTab === key && (
-              <motion.div
-                layoutId="tab-dot"
-                className={`absolute bottom-1.5 w-6 h-0.5 rounded-full bg-gradient-to-r ${color}`}
-              />
-            )}
+            {label}
           </button>
         ))}
       </div>
 
       <AnimatePresence mode="wait">
-        {activeTab === "courses" && (
-          <motion.div key="courses" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -16 }} transition={{ duration: 0.25 }}>
-            <CoursesTab courses={courses} isLoading={coursesLoading} user={user} />
-          </motion.div>
-        )}
-        {activeTab === "subscriptions" && (
-          <motion.div key="subscriptions" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -16 }} transition={{ duration: 0.25 }}>
-            <SubscriptionsTab headers={headers} />
-          </motion.div>
-        )}
-        {activeTab === "competitions" && (
-          <motion.div key="competitions" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -16 }} transition={{ duration: 0.25 }}>
-            <CompetitionsTab />
-          </motion.div>
-        )}
-        {activeTab === "profile" && (
-          <motion.div key="profile" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -16 }} transition={{ duration: 0.25 }}>
+        {section === "profile" && (
+          <motion.div key="s-profile" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
             <ProfileTab user={user} headers={headers} setUser={setUser} />
           </motion.div>
         )}
+        {section === "courses" && (
+          <motion.div key="s-courses" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
+            <CoursesTab courses={courses} isLoading={coursesLoading} user={user} />
+          </motion.div>
+        )}
+        {section === "subscriptions" && (
+          <motion.div key="s-subs" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
+            <SubscriptionsTab headers={headers} />
+          </motion.div>
+        )}
       </AnimatePresence>
-    </StudentLayout>
+    </div>
   );
 }
 

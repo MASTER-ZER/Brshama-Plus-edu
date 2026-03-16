@@ -16,6 +16,7 @@ import {
   Moon,
   Tag,
   Settings2,
+  MessageSquare,
 } from "lucide-react";
 import { useState } from "react";
 import { useTheme } from "next-themes";
@@ -26,6 +27,7 @@ const NAV = [
   { href: "/users", label: "الطلاب", icon: Users },
   { href: "/content", label: "إدارة المحتوى", icon: BookOpen },
   { href: "/competitions", label: "المسابقات", icon: Trophy },
+  { href: "/social", label: "الإشراف الاجتماعي", icon: MessageSquare },
   { href: "/coupons", label: "كوبونات الخصم", icon: Tag },
   { href: "/payment-methods", label: "طرق الدفع", icon: Wallet },
   { href: "/admins", label: "المشرفين", icon: Shield },
