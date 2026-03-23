@@ -38,3 +38,30 @@ export const platformSettingsTable = pgTable("platform_settings", {
   key: text("key").primaryKey(),
   value: text("value"),
 });
+
+export const faqItemsTable = pgTable("faq_items", {
+  id: serial("id").primaryKey(),
+  question: text("question").notNull(),
+  answer: text("answer").notNull(),
+  orderIndex: integer("order_index").notNull().default(0),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const staticPagesTable = pgTable("static_pages", {
+  key: text("key").primaryKey(),
+  title: text("title").notNull().default(""),
+  content: text("content").notNull().default(""),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const gradeSocialLinksTable = pgTable("grade_social_links", {
+  grade: text("grade").primaryKey(),
+  whatsappUrl: text("whatsapp_url"),
+  telegramUrl: text("telegram_url"),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export type FaqItem = typeof faqItemsTable.$inferSelect;
+export type StaticPage = typeof staticPagesTable.$inferSelect;
+export type GradeSocialLink = typeof gradeSocialLinksTable.$inferSelect;

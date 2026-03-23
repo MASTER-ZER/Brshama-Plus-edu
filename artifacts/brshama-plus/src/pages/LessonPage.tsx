@@ -295,6 +295,8 @@ export default function LessonPage() {
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [savedQIds, setSavedQIds] = useState<Set<number>>(new Set());
   const [savingQId, setSavingQId] = useState<number | null>(null);
+  const [savedSlideUrls, setSavedSlideUrls] = useState<Set<string>>(new Set());
+  const [savingSlide, setSavingSlide] = useState(false);
 
   const BASE = import.meta.env.BASE_URL?.replace(/\/$/, "");
 
@@ -343,6 +345,40 @@ export default function LessonPage() {
     } else {
       setFeedback(null);
     }
+  };
+
+  // Fetch saved slides on mount
+  useEffect(() => {
+    const token = localStorage.getItem("auth_token");
+    if (!token) return;
+    fetch(`${BASE}/api/student/saved-slides`, { headers: { Authorization: `Bearer ${token}` } })
+      .then(r => r.json())
+      .then(d => { if (d.slides) setSavedSlideUrls(new Set((d.slides as any[]).map(s => s.slideUrl))); })
+      .catch(() => {});
+  }, []);
+
+  const toggleSaveSlide = async (slideUrl: string, slideIndex: number, lessonTitle: string) => {
+    if (savingSlide) return;
+    setSavingSlide(true);
+    const token = localStorage.getItem("auth_token");
+    const isSaved = savedSlideUrls.has(slideUrl);
+    try {
+      if (isSaved) {
+        const res = await fetch(`${BASE}/api/student/saved-slides`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+        const d = await res.json();
+        const found = (d.slides as any[]).find(s => s.slideUrl === slideUrl);
+        if (found) await fetch(`${BASE}/api/student/saved-slides/${found.id}`, { method: "DELETE", headers: token ? { Authorization: `Bearer ${token}` } : {} });
+        setSavedSlideUrls(prev => { const s = new Set(prev); s.delete(slideUrl); return s; });
+      } else {
+        await fetch(`${BASE}/api/student/saved-slides`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+          body: JSON.stringify({ lessonId, slideUrl, slideIndex, lessonTitle }),
+        });
+        setSavedSlideUrls(prev => new Set([...prev, slideUrl]));
+      }
+    } catch { /* ignore */ }
+    setSavingSlide(false);
   };
 
   const startQuiz = () => {
@@ -653,7 +689,7 @@ export default function LessonPage() {
                       );
                     })}
                   </div>
-                  <div className="flex items-center gap-6 mt-5">
+                  <div className="flex items-center gap-4 mt-5">
                     <button onClick={() => setCurrentSlide(p => Math.max(0, p - 1))} disabled={currentSlide === 0} className="w-12 h-12 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center disabled:opacity-30 text-white border border-white/10">
                       <ChevronRight className="w-6 h-6" />
                     </button>
@@ -663,6 +699,27 @@ export default function LessonPage() {
                     <button onClick={() => setCurrentSlide(p => Math.min(lesson.slides.length - 1, p + 1))} disabled={currentSlide === lesson.slides.length - 1} className="w-12 h-12 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center disabled:opacity-30 text-white border border-white/10">
                       <ChevronLeft className="w-6 h-6" />
                     </button>
+                    {(() => {
+                      const slide = lesson.slides[currentSlide];
+                      const isPdf = slide?.type === "pdf" || slide?.url?.toLowerCase().endsWith(".pdf");
+                      if (isPdf || !slide?.url) return null;
+                      const isSaved = savedSlideUrls.has(slide.url);
+                      return (
+                        <button
+                          onClick={() => toggleSaveSlide(slide.url, currentSlide, (lesson as any).title || "")}
+                          disabled={savingSlide}
+                          className={cn(
+                            "flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-black transition-all border",
+                            isSaved
+                              ? "bg-cyan-500/20 border-cyan-500/50 text-cyan-300"
+                              : "bg-white/8 border-white/15 text-white/50 hover:border-cyan-500/40 hover:text-cyan-300"
+                          )}
+                        >
+                          <Bookmark className={cn("w-3.5 h-3.5", isSaved && "fill-current")} />
+                          {isSaved ? "محفوظ" : "احفظ"}
+                        </button>
+                      );
+                    })()}
                   </div>
                 </>
               ) : (

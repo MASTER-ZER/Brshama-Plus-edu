@@ -884,6 +884,9 @@ export function FeedTab() {
       {/* ── Social Links ── */}
       <SocialLinksSection grade={(window as any).__brshama_grade} />
 
+      {/* ── Footer Links ── */}
+      <AppFooter />
+
       {/* ── Modals ── */}
       <AnimatePresence>
         {showCreate && (
@@ -897,6 +900,35 @@ export function FeedTab() {
           />
         )}
       </AnimatePresence>
+    </div>
+  );
+}
+
+/* ── App Footer ────────────────────────────────────────────── */
+function AppFooter() {
+  const BASE = (import.meta.env.BASE_URL || "").replace(/\/$/, "");
+  const links = [
+    { label: "الأسئلة الشائعة", slug: "faq" },
+    { label: "الشروط والأحكام", slug: "terms" },
+    { label: "الخصوصية", slug: "privacy" },
+    { label: "من نحن", slug: "about" },
+  ];
+  return (
+    <div className="pb-2 pt-4 border-t border-white/5 mt-2">
+      <div className="flex items-center justify-center gap-1 flex-wrap">
+        {links.map((l, i) => (
+          <span key={l.slug} className="flex items-center gap-1">
+            <a
+              href={`${BASE}/info/${l.slug}`}
+              className="text-white/25 text-[11px] font-bold hover:text-white/60 transition-colors"
+            >
+              {l.label}
+            </a>
+            {i < links.length - 1 && <span className="text-white/10 text-[10px]">·</span>}
+          </span>
+        ))}
+      </div>
+      <p className="text-center text-white/15 text-[10px] mt-2">© 2025 برشامة بلس · جميع الحقوق محفوظة</p>
     </div>
   );
 }

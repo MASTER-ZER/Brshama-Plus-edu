@@ -6,6 +6,7 @@ import {
   paymentRequestsTable, paymentMethodsTable, subscriptionsTable, couponsTable,
   telegramRecipientsTable, suggestionsTable, adminMessagesTable,
   notificationsTable, platformSettingsTable,
+  faqItemsTable, staticPagesTable, gradeSocialLinksTable,
 } from "@workspace/db/schema";
 import { eq, and, sql, gte, count, ne, lt, desc } from "drizzle-orm";
 import { authenticate, requireAdmin, AuthRequest } from "../middlewares/authenticate.js";
@@ -877,6 +878,64 @@ router.get("/financial-reports", async (_req, res) => {
     console.error(err);
     return res.status(500).json({ error: "Server error" });
   }
+});
+
+// ── FAQ Management ────────────────────────────────────────────────────────────
+router.get("/faq", authenticate, requireAdmin, async (_req, res) => {
+  const items = await db.select().from(faqItemsTable).orderBy(faqItemsTable.orderIndex);
+  return res.json({ items });
+});
+
+router.post("/faq", authenticate, requireAdmin, async (req, res) => {
+  const { question, answer, orderIndex } = req.body;
+  if (!question || !answer) return res.status(400).json({ error: "question and answer required" });
+  const [item] = await db.insert(faqItemsTable).values({ question, answer, orderIndex: orderIndex ?? 0 }).returning();
+  return res.status(201).json(item);
+});
+
+router.put("/faq/:id", authenticate, requireAdmin, async (req, res) => {
+  const { question, answer, orderIndex, isActive } = req.body;
+  const [item] = await db.update(faqItemsTable)
+    .set({ question, answer, orderIndex, isActive })
+    .where(eq(faqItemsTable.id, Number(req.params.id)))
+    .returning();
+  return res.json(item);
+});
+
+router.delete("/faq/:id", authenticate, requireAdmin, async (req, res) => {
+  await db.delete(faqItemsTable).where(eq(faqItemsTable.id, Number(req.params.id)));
+  return res.json({ ok: true });
+});
+
+// ── Static Pages ──────────────────────────────────────────────────────────────
+router.get("/static-pages", authenticate, requireAdmin, async (_req, res) => {
+  const pages = await db.select().from(staticPagesTable);
+  return res.json({ pages });
+});
+
+router.put("/static-pages/:key", authenticate, requireAdmin, async (req, res) => {
+  const { title, content } = req.body;
+  const [page] = await db.insert(staticPagesTable)
+    .values({ key: req.params.key, title: title || "", content: content || "" })
+    .onConflictDoUpdate({ target: staticPagesTable.key, set: { title, content, updatedAt: new Date() } })
+    .returning();
+  return res.json(page);
+});
+
+// ── Grade Social Links ────────────────────────────────────────────────────────
+router.get("/grade-links", authenticate, requireAdmin, async (_req, res) => {
+  const links = await db.select().from(gradeSocialLinksTable).orderBy(gradeSocialLinksTable.grade);
+  return res.json({ links });
+});
+
+router.put("/grade-links/:grade", authenticate, requireAdmin, async (req, res) => {
+  const { whatsappUrl, telegramUrl } = req.body;
+  const grade = decodeURIComponent(req.params.grade);
+  const [link] = await db.insert(gradeSocialLinksTable)
+    .values({ grade, whatsappUrl: whatsappUrl || null, telegramUrl: telegramUrl || null })
+    .onConflictDoUpdate({ target: gradeSocialLinksTable.grade, set: { whatsappUrl: whatsappUrl || null, telegramUrl: telegramUrl || null, updatedAt: new Date() } })
+    .returning();
+  return res.json(link);
 });
 
 export default router;

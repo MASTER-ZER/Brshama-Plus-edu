@@ -16,6 +16,9 @@ import SocialModeration from "@/pages/SocialModeration";
 import Suggestions from "@/pages/Suggestions";
 import PlatformMessages from "@/pages/PlatformMessages";
 import FinancialReports from "@/pages/FinancialReports";
+import FAQ from "@/pages/FAQ";
+import StaticPages from "@/pages/StaticPages";
+import GradeLinks from "@/pages/GradeLinks";
 
 const queryClient = new QueryClient();
 
@@ -36,6 +39,9 @@ function Router() {
       <Route path="/suggestions" component={Suggestions} />
       <Route path="/messages" component={PlatformMessages} />
       <Route path="/financial-reports" component={FinancialReports} />
+      <Route path="/faq" component={FAQ} />
+      <Route path="/static-pages" component={StaticPages} />
+      <Route path="/grade-links" component={GradeLinks} />
     </Switch>
   );
 }

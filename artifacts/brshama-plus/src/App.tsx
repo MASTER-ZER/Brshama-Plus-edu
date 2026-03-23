@@ -20,6 +20,7 @@ import AdminUsers from "@/pages/admin/AdminUsers";
 import AdminContent from "@/pages/admin/AdminContent";
 import AdminPaymentMethods from "@/pages/admin/AdminPaymentMethods";
 import OrderTracking from "@/pages/OrderTracking";
+import InfoPage from "@/pages/InfoPage";
 import NotFound from "@/pages/not-found";
 import { PWAInstallModal } from "@/components/PWAInstallModal";
 import { usePWAInstall } from "@/hooks/use-pwa-install";
@@ -37,6 +38,7 @@ function Router() {
       <Route path="/lessons/:id" component={LessonPage} />
       <Route path="/competitions/:id" component={CompetitionPage} />
       <Route path="/my-orders" component={OrderTracking} />
+      <Route path="/info/:slug" component={InfoPage} />
       
       <Route path="/admin" component={AdminDashboard} />
       <Route path="/admin/payments" component={AdminPayments} />

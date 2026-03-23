@@ -19,6 +19,7 @@ export const usersTable = pgTable("users", {
   grade: text("grade"),
   semester: text("semester"),
   phone: text("phone"),
+  educationType: text("education_type"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

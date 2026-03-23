@@ -39,13 +39,16 @@ const YEARS  = Array.from({ length: 25 }, (_, i) => currentYear - 8 - i);
 const DAYS   = Array.from({ length: 31 }, (_, i) => i + 1);
 
 /* ── Schema ─────────────────────────────────────────────── */
+const EDUCATION_TYPES = ["عام", "أزهر", "خاص", "منازل", "خدمات"];
+
 const schema = z.object({
-  fullName:    z.string().min(8, "يرجى كتابة الاسم الرباعي كاملاً"),
-  birthDate:   z.string().min(1, "يرجى اختيار تاريخ الميلاد"),
-  gender:      z.enum(["male", "female"], { message: "يرجى اختيار النوع" }),
-  governorate: z.string().min(1, "يرجى اختيار المحافظة"),
-  phone:       z.string().min(11, "رقم الهاتف 11 رقم").max(11, "رقم الهاتف 11 رقم"),
-  grade:       z.string().min(1, "يرجى اختيار الصف"),
+  fullName:      z.string().min(8, "يرجى كتابة الاسم الرباعي كاملاً"),
+  birthDate:     z.string().min(1, "يرجى اختيار تاريخ الميلاد"),
+  gender:        z.enum(["male", "female"], { message: "يرجى اختيار النوع" }),
+  governorate:   z.string().min(1, "يرجى اختيار المحافظة"),
+  phone:         z.string().min(11, "رقم الهاتف 11 رقم").max(11, "رقم الهاتف 11 رقم"),
+  grade:         z.string().min(1, "يرجى اختيار الصف"),
+  educationType: z.string().optional(),
 });
 
 type FormData = z.infer<typeof schema>;
@@ -150,6 +153,8 @@ export default function Onboarding() {
   const [selectedBaseGrade, setSelectedBaseGrade] = useState("");
   const [selectedTrack, setSelectedTrack]         = useState("");
   const [gradeError, setGradeError]               = useState("");
+  const [agreedToTerms, setAgreedToTerms]         = useState(false);
+  const [termsError, setTermsError]               = useState(false);
 
   /* Birth date parts */
   const [birthDay,   setBirthDay]   = useState("");
@@ -197,10 +202,12 @@ export default function Onboarding() {
 
   const onSubmit = async (data: FormData) => {
     if (!data.grade) { setGradeError("يرجى اختيار الصف والشعبة"); return; }
+    if (!agreedToTerms) { setTermsError(true); return; }
+    setTermsError(false);
     try {
       const birthYear = data.birthDate ? new Date(data.birthDate).getFullYear() : currentYear;
       const age = currentYear - birthYear;
-      await completeMutation.mutateAsync({ data: { ...data, semester: "" as any, age } });
+      await completeMutation.mutateAsync({ data: { ...data, semester: "" as any, age, educationType: data.educationType || "" } });
       setLocation("/home");
     } catch {
       alert("حدث خطأ في تحديث البيانات");
@@ -411,6 +418,47 @@ export default function Onboarding() {
                       </AnimatePresence>
                     </Field>
 
+
+                    {/* Education Type */}
+                    <Field label="نوع التعليم">
+                      <Controller name="educationType" control={control}
+                        render={({ field }) => (
+                          <div className="flex flex-wrap gap-2">
+                            {EDUCATION_TYPES.map(t => (
+                              <button
+                                key={t}
+                                type="button"
+                                onClick={() => field.onChange(t)}
+                                className="px-4 py-2.5 rounded-xl font-black text-sm transition-all duration-200"
+                                style={{
+                                  background: field.value === t ? "linear-gradient(135deg,rgba(124,58,237,0.3),rgba(236,72,153,0.2))" : "rgba(255,255,255,0.05)",
+                                  border: `1.5px solid ${field.value === t ? "rgba(124,58,237,0.7)" : "rgba(255,255,255,0.09)"}`,
+                                  color: field.value === t ? "#c4b5fd" : "rgba(255,255,255,0.45)",
+                                }}
+                              >{t}</button>
+                            ))}
+                          </div>
+                        )} />
+                    </Field>
+
+                    {/* Terms checkbox */}
+                    <button
+                      type="button"
+                      onClick={() => { setAgreedToTerms(v => !v); setTermsError(false); }}
+                      className="flex items-start gap-3 w-full text-right"
+                    >
+                      <div className="mt-0.5 w-5 h-5 rounded flex items-center justify-center shrink-0 transition-all"
+                        style={{
+                          background: agreedToTerms ? "linear-gradient(135deg,#7c3aed,#ec4899)" : "rgba(255,255,255,0.06)",
+                          border: `1.5px solid ${agreedToTerms ? "#7c3aed" : termsError ? "#f87171" : "rgba(255,255,255,0.15)"}`,
+                        }}>
+                        {agreedToTerms && <span className="text-white text-xs font-black">✓</span>}
+                      </div>
+                      <span className={`text-xs leading-relaxed ${termsError ? "text-red-400" : "text-white/40"}`}>
+                        أوافق على <span className="text-purple-400 underline">سياسة الاستخدام</span> و<span className="text-purple-400 underline">سياسة الخصوصية</span> الخاصة بمنصة برشامة
+                      </span>
+                    </button>
+                    {termsError && <p className="text-red-400 text-xs font-bold">⚠ يجب الموافقة على سياسة الاستخدام للمتابعة</p>}
 
                     {/* Action buttons */}
                     <div className="flex gap-3 mt-2">

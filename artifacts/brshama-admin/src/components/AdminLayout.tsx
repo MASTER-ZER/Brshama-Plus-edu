@@ -20,6 +20,9 @@ import {
   Inbox,
   Bell,
   BarChart2,
+  HelpCircle,
+  FileText,
+  Link2,
 } from "lucide-react";
 import { useState } from "react";
 import { useTheme } from "next-themes";
@@ -37,6 +40,9 @@ const NAV = [
   { href: "/coupons", label: "كوبونات الخصم", icon: Tag },
   { href: "/payment-methods", label: "طرق الدفع", icon: Wallet },
   { href: "/admins", label: "المشرفين", icon: Shield },
+  { href: "/faq", label: "الأسئلة الشائعة", icon: HelpCircle },
+  { href: "/static-pages", label: "الصفحات الثابتة", icon: FileText },
+  { href: "/grade-links", label: "روابط المجموعات", icon: Link2 },
   { href: "/settings", label: "الإعدادات", icon: Settings2 },
 ];
 

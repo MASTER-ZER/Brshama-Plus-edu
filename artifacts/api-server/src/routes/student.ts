@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
-import { usersTable, subscriptionsTable, coursesTable, quizAttemptsTable, dailySnapsTable, suggestionsTable, savedQuestionsTable, notificationsTable, platformSettingsTable, questionsTable } from "@workspace/db/schema";
+import { usersTable, subscriptionsTable, coursesTable, quizAttemptsTable, dailySnapsTable, suggestionsTable, savedQuestionsTable, notificationsTable, platformSettingsTable, questionsTable, savedSlidesTable, faqItemsTable, staticPagesTable, gradeSocialLinksTable } from "@workspace/db/schema";
 import { eq, and, desc, sql } from "drizzle-orm";
 import { authenticate, AuthRequest } from "../middlewares/authenticate.js";
 import { TG } from "../lib/telegram.js";
@@ -26,13 +26,13 @@ const upload = multer({ storage, limits: { fileSize: 5 * 1024 * 1024 } });
 const router = Router();
 
 router.post("/onboarding", authenticate, async (req: AuthRequest, res) => {
-  const { fullName, birthDate, gender, governorate, grade, semester, phone } = req.body;
+  const { fullName, birthDate, gender, governorate, grade, semester, phone, educationType } = req.body;
   if (!fullName || !birthDate || !gender || !governorate || !grade || !phone) {
     return res.status(400).json({ error: "Bad Request", message: "All fields are required" });
   }
 
   const [user] = await db.update(usersTable)
-    .set({ fullName, birthDate, gender, governorate, grade, semester: semester || null, phone, onboardingCompleted: true })
+    .set({ fullName, birthDate, gender, governorate, grade, semester: semester || null, phone, educationType: educationType || null, onboardingCompleted: true })
     .where(eq(usersTable.id, req.user!.id))
     .returning();
 
@@ -308,6 +308,93 @@ router.get("/platform-settings", async (_req, res) => {
   const settings: Record<string, string> = {};
   for (const r of rows) settings[r.key] = r.value ?? "";
   return res.json({ settings });
+});
+
+// ── Saved Slides ──────────────────────────────────────────────────────────────
+router.get("/saved-slides", authenticate, async (req: AuthRequest, res) => {
+  const slides = await db
+    .select()
+    .from(savedSlidesTable)
+    .where(eq(savedSlidesTable.userId, req.user!.id))
+    .orderBy(desc(savedSlidesTable.savedAt));
+  return res.json({ slides });
+});
+
+router.post("/saved-slides", authenticate, async (req: AuthRequest, res) => {
+  const { lessonId, slideUrl, slideIndex, lessonTitle } = req.body;
+  if (!lessonId || !slideUrl) return res.status(400).json({ error: "lessonId and slideUrl required" });
+  const existing = await db.select().from(savedSlidesTable)
+    .where(and(eq(savedSlidesTable.userId, req.user!.id), eq(savedSlidesTable.slideUrl, slideUrl)));
+  if (existing.length > 0) return res.json({ slide: existing[0], alreadySaved: true });
+  const [slide] = await db.insert(savedSlidesTable).values({
+    userId: req.user!.id,
+    lessonId: Number(lessonId),
+    slideUrl,
+    slideIndex: Number(slideIndex) || 0,
+    lessonTitle: lessonTitle || null,
+  }).returning();
+  return res.status(201).json({ slide });
+});
+
+router.delete("/saved-slides/:id", authenticate, async (req: AuthRequest, res) => {
+  await db.delete(savedSlidesTable)
+    .where(and(eq(savedSlidesTable.id, Number(req.params.id)), eq(savedSlidesTable.userId, req.user!.id)));
+  return res.json({ ok: true });
+});
+
+// ── Profile Stats ──────────────────────────────────────────────────────────────
+router.get("/my-stats", authenticate, async (req: AuthRequest, res) => {
+  const uid = req.user!.id;
+
+  const [snaps] = await db.select({ streak: sql<number>`count(*)` }).from(dailySnapsTable)
+    .where(eq(dailySnapsTable.userId, uid));
+
+  const savedQCount = await db.select({ count: sql<number>`count(*)` }).from(savedQuestionsTable)
+    .where(eq(savedQuestionsTable.userId, uid));
+
+  const savedSlideCount = await db.select({ count: sql<number>`count(*)` }).from(savedSlidesTable)
+    .where(eq(savedSlidesTable.userId, uid));
+
+  const attempts = await db.select({
+    correctAnswers: quizAttemptsTable.correctAnswers,
+    totalQuestions: quizAttemptsTable.totalQuestions,
+  }).from(quizAttemptsTable).where(eq(quizAttemptsTable.userId, uid));
+
+  const totalCorrect = attempts.reduce((a, r) => a + (r.correctAnswers || 0), 0);
+  const totalWrong = attempts.reduce((a, r) => a + ((r.totalQuestions || 0) - (r.correctAnswers || 0)), 0);
+  const totalAttempts = attempts.length;
+
+  return res.json({
+    streak: Number(snaps?.streak ?? 0),
+    savedQuestions: Number(savedQCount[0]?.count ?? 0),
+    savedSlides: Number(savedSlideCount[0]?.count ?? 0),
+    totalCorrect,
+    totalWrong,
+    totalAttempts,
+  });
+});
+
+// ── FAQ (public) ──────────────────────────────────────────────────────────────
+router.get("/faq", async (_req, res) => {
+  const items = await db.select().from(faqItemsTable)
+    .where(eq(faqItemsTable.isActive, true))
+    .orderBy(faqItemsTable.orderIndex);
+  return res.json({ items });
+});
+
+// ── Static Pages (public) ──────────────────────────────────────────────────────
+router.get("/static-pages/:key", async (req, res) => {
+  const [page] = await db.select().from(staticPagesTable).where(eq(staticPagesTable.key, req.params.key));
+  if (!page) return res.status(404).json({ error: "Not found" });
+  return res.json(page);
+});
+
+// ── Grade Social Links (for logged-in student) ────────────────────────────────
+router.get("/grade-links", authenticate, async (req: AuthRequest, res) => {
+  const [user] = await db.select().from(usersTable).where(eq(usersTable.id, req.user!.id));
+  if (!user?.grade) return res.json({ whatsappUrl: null, telegramUrl: null });
+  const [link] = await db.select().from(gradeSocialLinksTable).where(eq(gradeSocialLinksTable.grade, user.grade));
+  return res.json({ whatsappUrl: link?.whatsappUrl || null, telegramUrl: link?.telegramUrl || null });
 });
 
 export default router;

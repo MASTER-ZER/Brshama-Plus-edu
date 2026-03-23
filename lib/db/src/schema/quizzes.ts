@@ -60,3 +60,13 @@ export const savedQuestionsTable = pgTable("saved_questions", {
   questionId: integer("question_id").notNull().references(() => questionsTable.id, { onDelete: "cascade" }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
+
+export const savedSlidesTable = pgTable("saved_slides", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+  lessonId: integer("lesson_id").notNull().references(() => lessonsTable.id, { onDelete: "cascade" }),
+  slideUrl: text("slide_url").notNull(),
+  slideIndex: integer("slide_index").notNull().default(0),
+  lessonTitle: text("lesson_title"),
+  savedAt: timestamp("saved_at").defaultNow().notNull(),
+});

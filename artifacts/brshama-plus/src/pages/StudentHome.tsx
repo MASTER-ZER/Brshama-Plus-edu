@@ -176,7 +176,7 @@ function ProfileHomeTab({ user, headers, setUser, courses, coursesLoading }: {
         )}
         {section === "saved" && (
           <motion.div key="s-saved" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
-            <SavedQuestionsTab />
+            <SavedContentTab />
           </motion.div>
         )}
       </AnimatePresence>
@@ -364,6 +364,114 @@ function PowerUpCard({ course, idx }: { course: any; idx: number }) {
         </div>
       </Link>
     </motion.div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════
+   SAVED CONTENT TAB (wrapper for questions + slides)
+═══════════════════════════════════════════════════════════ */
+function SavedContentTab() {
+  const [view, setView] = useState<"questions" | "slides">("questions");
+  return (
+    <div className="space-y-4">
+      <div className="flex gap-2">
+        {[
+          { key: "questions" as const, label: "🔖 أسئلة", color: "#10b981" },
+          { key: "slides"    as const, label: "🖼️ سلايدات", color: "#06b6d4" },
+        ].map(({ key, label, color }) => (
+          <button key={key} onClick={() => setView(key)}
+            className="flex-1 py-2.5 rounded-xl font-black text-xs transition-all"
+            style={{
+              background: view === key ? `${color}15` : "rgba(255,255,255,0.03)",
+              border: `1px solid ${view === key ? color + "40" : "rgba(255,255,255,0.07)"}`,
+              color: view === key ? color : "rgba(255,255,255,0.35)",
+            }}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {view === "questions" ? <SavedQuestionsTab /> : <SavedSlidesTab />}
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════
+   SAVED SLIDES TAB
+═══════════════════════════════════════════════════════════ */
+function SavedSlidesTab() {
+  const [slides, setSlides] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [removingId, setRemovingId] = useState<number | null>(null);
+  const [fullscreen, setFullscreen] = useState<string | null>(null);
+  const BASE = import.meta.env.BASE_URL?.replace(/\/$/, "");
+
+  useEffect(() => {
+    const token = localStorage.getItem("auth_token");
+    fetch(`${BASE}/api/student/saved-slides`, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
+      .then(r => r.json())
+      .then(d => setSlides(d.slides || []))
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, []);
+
+  const remove = async (id: number) => {
+    setRemovingId(id);
+    const token = localStorage.getItem("auth_token");
+    await fetch(`${BASE}/api/student/saved-slides/${id}`, { method: "DELETE", headers: token ? { Authorization: `Bearer ${token}` } : {} }).catch(() => {});
+    setSlides(prev => prev.filter(s => s.id !== id));
+    setRemovingId(null);
+  };
+
+  if (loading) return <div className="flex justify-center py-16"><Loader2 className="w-8 h-8 animate-spin text-cyan-400" /></div>;
+
+  if (slides.length === 0) return (
+    <div className="text-center py-16 space-y-3">
+      <div className="text-5xl">🖼️</div>
+      <p className="text-white/30 font-bold">لا توجد سلايدات محفوظة</p>
+      <p className="text-white/20 text-sm">اضغط أيقونة الحفظ على أي سلايد لتضيفه هنا</p>
+    </div>
+  );
+
+  return (
+    <div className="space-y-3">
+      {fullscreen && (
+        <div className="fixed inset-0 z-50 bg-black/95 flex items-center justify-center p-4" onClick={() => setFullscreen(null)}>
+          <img src={fullscreen} alt="سلايد" className="max-w-full max-h-full object-contain rounded-xl" />
+          <button className="absolute top-4 left-4 text-white/60 hover:text-white"><X className="w-6 h-6" /></button>
+        </div>
+      )}
+      <div className="flex items-center gap-2 mb-2">
+        <div className="w-2 h-2 rounded-full bg-cyan-400" />
+        <p className="text-cyan-400 font-black text-sm">{slides.length} سلايد محفوظ</p>
+      </div>
+      {/* Group by lesson */}
+      {Object.entries(slides.reduce((acc: Record<string, any[]>, s) => {
+        const key = s.lessonTitle || `درس ${s.lessonId}`;
+        acc[key] = [...(acc[key] || []), s];
+        return acc;
+      }, {})).map(([lessonTitle, lessonSlides]) => (
+        <div key={lessonTitle} className="rounded-2xl overflow-hidden" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.07)" }}>
+          <div className="px-4 py-2.5 border-b border-white/5 flex items-center gap-2">
+            <BookOpen className="w-3.5 h-3.5 text-cyan-400" />
+            <p className="text-white/60 text-xs font-black">{lessonTitle}</p>
+          </div>
+          <div className="grid grid-cols-3 gap-2 p-3">
+            {(lessonSlides as any[]).map((s: any) => (
+              <div key={s.id} className="relative group rounded-xl overflow-hidden aspect-video bg-black/30">
+                <img src={s.slideUrl} alt={`سلايد ${s.slideIndex + 1}`} className="w-full h-full object-cover cursor-pointer" onClick={() => setFullscreen(s.slideUrl)} />
+                <button
+                  onClick={() => remove(s.id)}
+                  disabled={removingId === s.id}
+                  className="absolute top-1 left-1 w-5 h-5 rounded-full bg-red-500/80 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                >
+                  {removingId === s.id ? <Loader2 className="w-2.5 h-2.5 animate-spin text-white" /> : <X className="w-2.5 h-2.5 text-white" />}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -676,6 +784,8 @@ type MyStats = {
   totalXP: number; level: number; xpInLevel: number; xpPerLevel: number;
   totalQuizzes: number; passingQuizzes: number; starsEarned: number;
   streak: number; activeSubscriptions: number;
+  totalCorrect: number; totalWrong: number; totalAttempts: number;
+  savedQuestions: number; savedSlides: number;
 };
 
 const EGYPTIAN_GOVERNORATES_PROFILE = [
@@ -920,6 +1030,27 @@ function ProfileTab({ user, headers, setUser }: { user: any; headers: any; setUs
             <div className="text-[9px] mt-0.5 font-black" style={{ color: `${stat.color}90` }}>{stat.label}</div>
           </motion.div>
         ))}
+      </div>
+
+      {/* ── Detailed Stats ── */}
+      <div className="rounded-2xl p-4 space-y-3" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)" }}>
+        <p className="text-white/40 text-xs font-black tracking-wider">إحصائيات تفصيلية</p>
+        <div className="grid grid-cols-2 gap-2">
+          {[
+            { label: "إجابات صحيحة",   value: myStats?.totalCorrect ?? 0,    color: "#10b981", emoji: "✅" },
+            { label: "إجابات خاطئة",   value: myStats?.totalWrong ?? 0,      color: "#ef4444", emoji: "❌" },
+            { label: "أسئلة محفوظة",   value: myStats?.savedQuestions ?? 0,  color: "#8b5cf6", emoji: "🔖" },
+            { label: "سلايدات محفوظة", value: myStats?.savedSlides ?? 0,     color: "#06b6d4", emoji: "🖼️" },
+          ].map((s, i) => (
+            <div key={i} className="flex items-center gap-3 rounded-xl px-3 py-2.5" style={{ background: `${s.color}0d`, border: `1px solid ${s.color}20` }}>
+              <span className="text-lg">{s.emoji}</span>
+              <div>
+                <div className="text-white font-black text-base leading-none">{s.value}</div>
+                <div className="text-[10px] mt-0.5 font-bold" style={{ color: `${s.color}90` }}>{s.label}</div>
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
 
       {/* ── Achievements ── */}
