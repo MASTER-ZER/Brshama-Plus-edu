@@ -6,7 +6,7 @@ import {
   Phone, MapPin, Camera, Loader2, Save, Zap,
   Clock, Trophy, Shield, ChevronLeft, Sparkles, Lock, Target, Medal,
   Star, Atom, FlaskConical, Globe, Calculator, Brain, Music, Palette,
-  Download, Smartphone
+  Download, Smartphone, X, Lightbulb, Bell, BellDot
 } from "lucide-react";
 import { useGetCourses } from "@workspace/api-client-react";
 import { useAuth, useAuthHeaders } from "@/hooks/use-auth";
@@ -130,21 +130,22 @@ export default function StudentHome() {
 function ProfileHomeTab({ user, headers, setUser, courses, coursesLoading }: {
   user: any; headers: any; setUser: any; courses: any[] | undefined; coursesLoading: boolean;
 }) {
-  const [section, setSection] = useState<"profile" | "courses" | "subscriptions">("profile");
+  const [section, setSection] = useState<"profile" | "courses" | "subscriptions" | "saved">("profile");
 
   return (
     <div className="space-y-4">
-      {/* Sub-tab pills */}
-      <div className="flex gap-2">
+      {/* Sub-tab pills — scrollable row */}
+      <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-hide">
         {[
           { key: "profile" as const,       label: "بروفايلي",    color: "#8b5cf6", bg: "rgba(139,92,246,0.12)" },
           { key: "courses" as const,        label: "المواد",      color: "#3b82f6", bg: "rgba(59,130,246,0.12)" },
           { key: "subscriptions" as const,  label: "رحلاتي",     color: "#f59e0b", bg: "rgba(245,158,11,0.12)" },
+          { key: "saved" as const,          label: "محفوظاتي 🔖", color: "#10b981", bg: "rgba(16,185,129,0.12)" },
         ].map(({ key, label, color, bg }) => (
           <button
             key={key}
             onClick={() => setSection(key)}
-            className="flex-1 py-2.5 rounded-2xl font-black text-xs transition-all duration-200"
+            className="shrink-0 py-2.5 px-3 rounded-2xl font-black text-xs transition-all duration-200"
             style={{
               background: section === key ? bg : "rgba(255,255,255,0.03)",
               color: section === key ? color : "rgba(255,255,255,0.35)",
@@ -171,6 +172,11 @@ function ProfileHomeTab({ user, headers, setUser, courses, coursesLoading }: {
         {section === "subscriptions" && (
           <motion.div key="s-subs" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
             <SubscriptionsTab headers={headers} />
+          </motion.div>
+        )}
+        {section === "saved" && (
+          <motion.div key="s-saved" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
+            <SavedQuestionsTab />
           </motion.div>
         )}
       </AnimatePresence>
@@ -358,6 +364,130 @@ function PowerUpCard({ course, idx }: { course: any; idx: number }) {
         </div>
       </Link>
     </motion.div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════
+   SAVED QUESTIONS TAB
+═══════════════════════════════════════════════════════════ */
+function SavedQuestionsTab() {
+  const [questions, setQuestions] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [expanded, setExpanded] = useState<number | null>(null);
+  const [removingId, setRemovingId] = useState<number | null>(null);
+  const BASE = import.meta.env.BASE_URL?.replace(/\/$/, "");
+
+  const load = () => {
+    setLoading(true);
+    const token = localStorage.getItem("auth_token");
+    fetch(`${BASE}/api/student/saved-questions`, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
+      .then(r => r.json())
+      .then(d => setQuestions(d.questions || []))
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(() => { load(); }, []);
+
+  const removeQuestion = async (questionId: number) => {
+    setRemovingId(questionId);
+    const token = localStorage.getItem("auth_token");
+    await fetch(`${BASE}/api/student/saved-questions/${questionId}`, {
+      method: "DELETE",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    }).catch(() => {});
+    setQuestions(prev => prev.filter(q => q.questionId !== questionId));
+    setRemovingId(null);
+  };
+
+  if (loading) return (
+    <div className="flex items-center justify-center py-16">
+      <Loader2 className="w-8 h-8 animate-spin text-emerald-400" />
+    </div>
+  );
+
+  if (questions.length === 0) return (
+    <div className="text-center py-16 space-y-3">
+      <div className="text-5xl">🔖</div>
+      <p className="text-white/30 font-bold">لا توجد أسئلة محفوظة بعد</p>
+      <p className="text-white/20 text-sm">احفظ الأسئلة أثناء حل الاختبارات في الوضع العادي</p>
+    </div>
+  );
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center gap-2 mb-2">
+        <div className="w-2 h-2 rounded-full bg-emerald-400" />
+        <p className="text-emerald-400 font-black text-sm">{questions.length} سؤال محفوظ</p>
+      </div>
+      {questions.map((q, i) => {
+        const isOpen = expanded === q.questionId;
+        const DIFF: Record<string, string> = { easy: "سهل", medium: "متوسط", hard: "صعب" };
+        const DIFF_COLOR: Record<string, string> = { easy: "text-emerald-400", medium: "text-amber-400", hard: "text-red-400" };
+        return (
+          <div key={q.questionId} className="rounded-2xl overflow-hidden" style={{ background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.07)" }}>
+            <button
+              className="w-full text-right p-4 flex items-start gap-3"
+              onClick={() => setExpanded(isOpen ? null : q.questionId)}
+            >
+              <span className="w-7 h-7 rounded-full flex items-center justify-center shrink-0 text-xs font-black"
+                style={{ background: "rgba(16,185,129,0.15)", color: "#10b981" }}>
+                {i + 1}
+              </span>
+              <div className="flex-1 text-right min-w-0">
+                <p className="text-white text-sm font-bold leading-relaxed line-clamp-2">{q.text}</p>
+                {q.difficulty && (
+                  <span className={`text-xs font-black ${DIFF_COLOR[q.difficulty] || "text-white/40"}`}>
+                    {DIFF[q.difficulty] || q.difficulty}
+                  </span>
+                )}
+              </div>
+              <button
+                onClick={e => { e.stopPropagation(); removeQuestion(q.questionId); }}
+                disabled={removingId === q.questionId}
+                className="shrink-0 p-1.5 rounded-lg text-white/20 hover:text-red-400 hover:bg-red-500/10 transition-colors"
+              >
+                {removingId === q.questionId ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <X className="w-3.5 h-3.5" />}
+              </button>
+            </button>
+            {isOpen && (
+              <div className="px-4 pb-4 space-y-3 border-t border-white/5 pt-3">
+                {/* Options */}
+                <div className="grid grid-cols-1 gap-2">
+                  {q.options?.map((opt: string, idx: number) => (
+                    <div key={idx} className={cn(
+                      "flex items-center gap-2.5 p-3 rounded-xl text-sm",
+                      idx === q.correctIndex
+                        ? "bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-bold"
+                        : "bg-white/3 border border-white/6 text-white/50"
+                    )}>
+                      <span className="w-5 h-5 rounded-full flex items-center justify-center shrink-0 text-xs font-black"
+                        style={{ background: idx === q.correctIndex ? "rgba(16,185,129,0.3)" : "rgba(255,255,255,0.06)" }}>
+                        {["أ", "ب", "ج", "د"][idx]}
+                      </span>
+                      {opt}
+                      {idx === q.correctIndex && <CheckCircle className="w-3.5 h-3.5 ml-auto shrink-0 text-emerald-400" />}
+                    </div>
+                  ))}
+                </div>
+                {q.correctExplanation && (
+                  <div className="flex items-start gap-2 bg-emerald-500/8 border border-emerald-500/20 rounded-xl p-3">
+                    <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                    <p className="text-emerald-300 text-xs leading-relaxed">{q.correctExplanation}</p>
+                  </div>
+                )}
+                {q.hint && (
+                  <div className="flex items-start gap-2 bg-amber-500/8 border border-amber-500/20 rounded-xl p-3">
+                    <Lightbulb className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                    <p className="text-amber-300 text-xs leading-relaxed">{q.hint}</p>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 

@@ -881,6 +881,9 @@ export function FeedTab() {
         </div>
       )}
 
+      {/* ── Social Links ── */}
+      <SocialLinksSection grade={(window as any).__brshama_grade} />
+
       {/* ── Modals ── */}
       <AnimatePresence>
         {showCreate && (
@@ -894,6 +897,59 @@ export function FeedTab() {
           />
         )}
       </AnimatePresence>
+    </div>
+  );
+}
+
+/* ── Social Links Section ──────────────────────────────────── */
+const SOCIAL_ICONS: Record<string, { emoji: string; label: string; color: string }> = {
+  whatsapp_url:  { emoji: "💬", label: "واتساب",   color: "#25d366" },
+  telegram_url:  { emoji: "✈️",  label: "تليجرام",  color: "#229ed9" },
+  discord_url:   { emoji: "🎮", label: "ديسكورد",   color: "#5865f2" },
+  youtube_url:   { emoji: "▶️",  label: "يوتيوب",   color: "#ff0000" },
+  instagram_url: { emoji: "📸", label: "انستجرام",  color: "#e1306c" },
+};
+
+function SocialLinksSection({ grade }: { grade?: string }) {
+  const [settings, setSettings] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    fetch(`${BASE}/api/student/platform-settings`)
+      .then(r => r.json())
+      .then(d => { if (d.settings) setSettings(d.settings); })
+      .catch(() => {});
+  }, []);
+
+  const links = Object.entries(SOCIAL_ICONS)
+    .map(([key, info]) => ({ key, ...info, url: settings[key] || "" }))
+    .filter(l => l.url);
+
+  if (links.length === 0) return null;
+
+  return (
+    <div className="mt-6 mb-4 rounded-3xl p-5" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
+      <p className="text-white/40 text-xs font-black mb-4 text-center tracking-widest">تواصل معنا</p>
+      <div className="flex justify-center gap-4 flex-wrap">
+        {links.map(link => (
+          <a
+            key={link.key}
+            href={link.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex flex-col items-center gap-1.5 group"
+          >
+            <div
+              className="w-12 h-12 rounded-2xl flex items-center justify-center text-xl transition-all group-hover:scale-110 active:scale-95"
+              style={{ background: `${link.color}18`, border: `1px solid ${link.color}30` }}
+            >
+              {link.emoji}
+            </div>
+            <span className="text-white/30 text-[10px] font-bold group-hover:text-white/60 transition-colors">
+              {link.label}
+            </span>
+          </a>
+        ))}
+      </div>
     </div>
   );
 }

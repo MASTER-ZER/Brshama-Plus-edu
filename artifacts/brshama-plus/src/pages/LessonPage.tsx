@@ -10,8 +10,9 @@ import { cn } from "@/lib/utils";
 import {
   ChevronRight, ChevronLeft, CheckCircle, Clock, Video,
   Image as ImageIcon, ClipboardList, ArrowRight, Zap, Brain, BarChart2,
-  AlertCircle, Trophy, RotateCcw, Lightbulb, XCircle, Target
+  AlertCircle, Trophy, RotateCcw, Lightbulb, XCircle, Target, Bookmark
 } from "lucide-react";
+import { authFetch } from "@/lib/authFetch";
 
 const MAX_HINTS = 3;
 
@@ -292,6 +293,10 @@ export default function LessonPage() {
   const [feedback, setFeedback] = useState<{ correct: boolean; explanation: string | null } | null>(null);
   const [lockedQuestions, setLockedQuestions] = useState<Set<number>>(new Set());
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [savedQIds, setSavedQIds] = useState<Set<number>>(new Set());
+  const [savingQId, setSavingQId] = useState<number | null>(null);
+
+  const BASE = import.meta.env.BASE_URL?.replace(/\/$/, "");
 
   const submitQuiz = useSubmitQuiz({ ...headers });
 
@@ -352,6 +357,27 @@ export default function LessonPage() {
     setShowHint(false);
     setFeedback(null);
     setLockedQuestions(new Set());
+    // Fetch saved question IDs for this user
+    authFetch(`${BASE}/api/student/saved-questions/ids`)
+      .then(r => r.json())
+      .then(d => { if (d.ids) setSavedQIds(new Set(d.ids)); })
+      .catch(() => {});
+  };
+
+  const toggleSaveQuestion = async (qId: number) => {
+    if (savingQId) return;
+    setSavingQId(qId);
+    const isSaved = savedQIds.has(qId);
+    try {
+      if (isSaved) {
+        await authFetch(`${BASE}/api/student/saved-questions/${qId}`, { method: "DELETE" });
+        setSavedQIds(prev => { const s = new Set(prev); s.delete(qId); return s; });
+      } else {
+        await authFetch(`${BASE}/api/student/saved-questions/${qId}`, { method: "POST" });
+        setSavedQIds(prev => new Set([...prev, qId]));
+      }
+    } catch {}
+    setSavingQId(null);
   };
 
   const handleAnswerSelect = (qId: number, idx: number) => {
@@ -853,6 +879,25 @@ export default function LessonPage() {
                             {hintsLeft <= 0 && <span className="text-xs">(نفدت)</span>}
                           </button>
                         )}
+                      </div>
+                    )}
+
+                    {/* Save question button (normal mode only, after answering) */}
+                    {!examMode && isQuestionLocked && (
+                      <div className="mb-4">
+                        <button
+                          onClick={() => toggleSaveQuestion(qId)}
+                          disabled={savingQId === qId}
+                          className={cn(
+                            "flex items-center gap-2 px-4 py-2 rounded-xl border text-sm font-bold transition-all",
+                            savedQIds.has(qId)
+                              ? "bg-violet-500/15 border-violet-500/40 text-violet-300 hover:bg-violet-500/25"
+                              : "bg-white/5 border-white/10 text-white/40 hover:bg-white/10 hover:text-white/70"
+                          )}
+                        >
+                          <Bookmark className={cn("w-4 h-4", savedQIds.has(qId) && "fill-current")} />
+                          {savedQIds.has(qId) ? "محفوظ ✓" : "احفظ السؤال"}
+                        </button>
                       </div>
                     )}
 

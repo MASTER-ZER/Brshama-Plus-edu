@@ -5,6 +5,7 @@ import {
   quizzesTable, questionsTable, quizAttemptsTable,
   paymentRequestsTable, paymentMethodsTable, subscriptionsTable, couponsTable,
   telegramRecipientsTable, suggestionsTable, adminMessagesTable,
+  notificationsTable, platformSettingsTable,
 } from "@workspace/db/schema";
 import { eq, and, sql, gte, count, ne, lt, desc } from "drizzle-orm";
 import { authenticate, requireAdmin, AuthRequest } from "../middlewares/authenticate.js";
@@ -781,12 +782,44 @@ router.get("/suggestions", async (_req, res) => {
 router.put("/suggestions/:id", async (req, res) => {
   const id = parseInt(req.params.id);
   const { status, adminReply } = req.body;
+
+  // Fetch the suggestion first to get userId and check if reply is new
+  const [existing] = await db.select().from(suggestionsTable).where(eq(suggestionsTable.id, id));
+
   const [row] = await db
     .update(suggestionsTable)
     .set({ status: status || "open", adminReply: adminReply || null, updatedAt: new Date() })
     .where(eq(suggestionsTable.id, id))
     .returning();
+
+  // If a new admin reply is being added and user exists, create an in-app notification
+  if (adminReply && existing?.userId && (!existing.adminReply || existing.adminReply !== adminReply)) {
+    await db.insert(notificationsTable).values({
+      userId: existing.userId,
+      title: "رد على رسالتك",
+      body: `تم الرد على "${existing.subject}": ${adminReply}`,
+    }).catch(() => {});
+  }
+
   return res.json({ suggestion: row });
+});
+
+// ── Platform Settings ─────────────────────────────────────────────────────────
+router.get("/platform-settings", async (_req, res) => {
+  const rows = await db.select().from(platformSettingsTable);
+  const settings: Record<string, string> = {};
+  for (const r of rows) settings[r.key] = r.value ?? "";
+  return res.json({ settings });
+});
+
+router.put("/platform-settings", async (req, res) => {
+  const { settings } = req.body as { settings: Record<string, string> };
+  if (!settings || typeof settings !== "object") return res.status(400).json({ error: "البيانات غير صحيحة" });
+  for (const [key, value] of Object.entries(settings)) {
+    await db.insert(platformSettingsTable).values({ key, value })
+      .onConflictDoUpdate({ target: platformSettingsTable.key, set: { value } });
+  }
+  return res.json({ ok: true });
 });
 
 // ── Grade Promotion ───────────────────────────────────────────────────────────

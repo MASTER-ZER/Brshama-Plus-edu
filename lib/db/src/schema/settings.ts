@@ -24,3 +24,17 @@ export const adminMessagesTable = pgTable("admin_messages", {
 
 export type Suggestion   = typeof suggestionsTable.$inferSelect;
 export type AdminMessage = typeof adminMessagesTable.$inferSelect;
+
+export const notificationsTable = pgTable("notifications", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  body: text("body").notNull(),
+  read: boolean("read").notNull().default(false),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const platformSettingsTable = pgTable("platform_settings", {
+  key: text("key").primaryKey(),
+  value: text("value"),
+});

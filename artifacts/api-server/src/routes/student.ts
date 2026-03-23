@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
-import { usersTable, subscriptionsTable, coursesTable, quizAttemptsTable, dailySnapsTable, suggestionsTable } from "@workspace/db/schema";
-import { eq, and, desc } from "drizzle-orm";
+import { usersTable, subscriptionsTable, coursesTable, quizAttemptsTable, dailySnapsTable, suggestionsTable, savedQuestionsTable, notificationsTable, platformSettingsTable, questionsTable } from "@workspace/db/schema";
+import { eq, and, desc, sql } from "drizzle-orm";
 import { authenticate, AuthRequest } from "../middlewares/authenticate.js";
 import { TG } from "../lib/telegram.js";
 import multer from "multer";
@@ -223,6 +223,91 @@ router.get("/suggestions", authenticate, async (req: AuthRequest, res) => {
     .where(eq(suggestionsTable.userId, req.user!.id))
     .orderBy(desc(suggestionsTable.createdAt));
   return res.json({ suggestions: rows });
+});
+
+// ── Saved Questions ─────────────────────────────────────────────────────────
+router.get("/saved-questions", authenticate, async (req: AuthRequest, res) => {
+  const rows = await db
+    .select({
+      id: savedQuestionsTable.id,
+      questionId: savedQuestionsTable.questionId,
+      createdAt: savedQuestionsTable.createdAt,
+      text: questionsTable.text,
+      options: questionsTable.options,
+      correctIndex: questionsTable.correctIndex,
+      hint: questionsTable.hint,
+      correctExplanation: questionsTable.correctExplanation,
+      incorrectExplanation: questionsTable.incorrectExplanation,
+      difficulty: questionsTable.difficulty,
+      hasImage: questionsTable.hasImage,
+      imageUrl: questionsTable.imageUrl,
+      optionsType: questionsTable.optionsType,
+    })
+    .from(savedQuestionsTable)
+    .innerJoin(questionsTable, eq(savedQuestionsTable.questionId, questionsTable.id))
+    .where(eq(savedQuestionsTable.userId, req.user!.id))
+    .orderBy(desc(savedQuestionsTable.createdAt));
+  return res.json({ questions: rows });
+});
+
+router.post("/saved-questions/:questionId", authenticate, async (req: AuthRequest, res) => {
+  const questionId = Number(req.params.questionId);
+  if (!questionId) return res.status(400).json({ error: "معرف السؤال مطلوب" });
+  try {
+    await db.insert(savedQuestionsTable).values({ userId: req.user!.id, questionId }).onConflictDoNothing();
+    return res.json({ ok: true });
+  } catch {
+    return res.status(400).json({ error: "السؤال محفوظ بالفعل" });
+  }
+});
+
+router.delete("/saved-questions/:questionId", authenticate, async (req: AuthRequest, res) => {
+  const questionId = Number(req.params.questionId);
+  await db.delete(savedQuestionsTable)
+    .where(and(eq(savedQuestionsTable.userId, req.user!.id), eq(savedQuestionsTable.questionId, questionId)));
+  return res.json({ ok: true });
+});
+
+router.get("/saved-questions/ids", authenticate, async (req: AuthRequest, res) => {
+  const rows = await db
+    .select({ questionId: savedQuestionsTable.questionId })
+    .from(savedQuestionsTable)
+    .where(eq(savedQuestionsTable.userId, req.user!.id));
+  return res.json({ ids: rows.map(r => r.questionId) });
+});
+
+// ── Notifications ────────────────────────────────────────────────────────────
+router.get("/notifications", authenticate, async (req: AuthRequest, res) => {
+  const rows = await db
+    .select()
+    .from(notificationsTable)
+    .where(eq(notificationsTable.userId, req.user!.id))
+    .orderBy(desc(notificationsTable.createdAt))
+    .limit(50);
+  const unreadCount = rows.filter(r => !r.read).length;
+  return res.json({ notifications: rows, unreadCount });
+});
+
+router.patch("/notifications/read-all", authenticate, async (req: AuthRequest, res) => {
+  await db.update(notificationsTable)
+    .set({ read: true })
+    .where(and(eq(notificationsTable.userId, req.user!.id), eq(notificationsTable.read, false)));
+  return res.json({ ok: true });
+});
+
+router.patch("/notifications/:id/read", authenticate, async (req: AuthRequest, res) => {
+  const id = Number(req.params.id);
+  await db.update(notificationsTable).set({ read: true })
+    .where(and(eq(notificationsTable.id, id), eq(notificationsTable.userId, req.user!.id)));
+  return res.json({ ok: true });
+});
+
+// ── Platform Settings (social links etc.) ────────────────────────────────────
+router.get("/platform-settings", async (_req, res) => {
+  const rows = await db.select().from(platformSettingsTable);
+  const settings: Record<string, string> = {};
+  for (const r of rows) settings[r.key] = r.value ?? "";
+  return res.json({ settings });
 });
 
 export default router;

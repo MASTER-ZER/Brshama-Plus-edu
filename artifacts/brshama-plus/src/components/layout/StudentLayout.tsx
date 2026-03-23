@@ -1,6 +1,6 @@
-import { ReactNode, createContext, useContext, useEffect, useState } from "react";
+import { ReactNode, createContext, useContext, useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
-import { LogOut, User, ShieldX, MessageSquarePlus, X, Loader2, CheckCircle } from "lucide-react";
+import { LogOut, User, ShieldX, MessageSquarePlus, X, Loader2, CheckCircle, Bell } from "lucide-react";
 import { useAuth, useAuthHeaders } from "@/hooks/use-auth";
 import { useGetCurrentUser } from "@workspace/api-client-react";
 import { cn } from "@/lib/utils";
@@ -176,6 +176,12 @@ export function StudentLayout({ children, hideNav = false }: { children: ReactNo
   /* Streak for BottomNav badge */
   const [streak, setStreak] = useState(0);
 
+  /* Notifications */
+  const [notifications, setNotifications] = useState<any[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [showNotifs, setShowNotifs] = useState(false);
+  const notifsRef = useRef<HTMLDivElement>(null);
+
   const { data: user, isLoading, isError } = useGetCurrentUser({
     query: { enabled: !!token, retry: false },
     ...headers,
@@ -200,7 +206,29 @@ export function StudentLayout({ children, hideNav = false }: { children: ReactNo
       .then(r => r.json())
       .then(d => { if (d.streak) setStreak(d.streak); })
       .catch(() => {});
+    // Fetch notifications
+    fetch(`${BASE}/api/student/notifications`, { headers: t ? { Authorization: `Bearer ${t}` } : {} })
+      .then(r => r.json())
+      .then(d => { if (d.notifications) { setNotifications(d.notifications); setUnreadCount(d.unreadCount || 0); } })
+      .catch(() => {});
   }, [token]);
+
+  // Close notifs dropdown on outside click
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (notifsRef.current && !notifsRef.current.contains(e.target as Node)) setShowNotifs(false);
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, []);
+
+  const markAllRead = async () => {
+    const t = localStorage.getItem("auth_token");
+    const BASE = import.meta.env.BASE_URL?.replace(/\/$/, "");
+    await fetch(`${BASE}/api/student/notifications/read-all`, { method: "PATCH", headers: t ? { Authorization: `Bearer ${t}` } : {} }).catch(() => {});
+    setNotifications(prev => prev.map(n => ({ ...n, read: true })));
+    setUnreadCount(0);
+  };
 
   if (isLoading && token) {
     return (
@@ -269,6 +297,53 @@ export function StudentLayout({ children, hideNav = false }: { children: ReactNo
               {/* Right actions */}
               <div className="flex items-center gap-3">
                 <StreakBadge streak={userStreak} />
+
+                {/* Notifications Bell */}
+                <div className="relative" ref={notifsRef}>
+                  <button
+                    onClick={() => { setShowNotifs(v => !v); if (!showNotifs && unreadCount > 0) markAllRead(); }}
+                    className="relative p-2 rounded-xl transition-colors text-white/40 hover:text-white hover:bg-white/8"
+                  >
+                    <Bell className="w-5 h-5" />
+                    {unreadCount > 0 && (
+                      <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-red-500 text-white text-[9px] font-black flex items-center justify-center">
+                        {unreadCount > 9 ? "9+" : unreadCount}
+                      </span>
+                    )}
+                  </button>
+                  {showNotifs && (
+                    <div
+                      className="absolute left-0 top-full mt-2 w-80 rounded-2xl shadow-2xl z-50 overflow-hidden"
+                      style={{ background: "rgba(20,20,35,0.97)", border: "1px solid rgba(255,255,255,0.10)", backdropFilter: "blur(20px)" }}
+                    >
+                      <div className="flex items-center justify-between px-4 py-3 border-b border-white/8">
+                        <span className="text-white font-black text-sm">الإشعارات</span>
+                        {unreadCount > 0 && (
+                          <button onClick={markAllRead} className="text-emerald-400 text-xs font-bold hover:text-emerald-300">
+                            تحديد الكل كمقروء
+                          </button>
+                        )}
+                      </div>
+                      <div className="max-h-80 overflow-y-auto divide-y divide-white/5">
+                        {notifications.length === 0 ? (
+                          <div className="py-10 text-center text-white/30 text-sm">لا توجد إشعارات</div>
+                        ) : notifications.map(n => (
+                          <div key={n.id} className={cn("px-4 py-3 flex items-start gap-3", !n.read && "bg-emerald-500/5")}>
+                            <div className={cn("w-2 h-2 rounded-full mt-1.5 shrink-0", n.read ? "bg-white/20" : "bg-emerald-400")} />
+                            <div className="flex-1 min-w-0">
+                              <p className="text-white/80 text-sm leading-relaxed">{n.message}</p>
+                              {n.createdAt && (
+                                <p className="text-white/30 text-[10px] mt-1">
+                                  {new Date(n.createdAt).toLocaleDateString("ar-EG")}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
 
                 <div className="w-px h-6 bg-white/10" />
 

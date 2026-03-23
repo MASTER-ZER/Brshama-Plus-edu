@@ -53,3 +53,10 @@ export type QuizAttempt = typeof quizAttemptsTable.$inferSelect;
 export type InsertQuiz = z.infer<typeof insertQuizSchema>;
 export type InsertQuestion = z.infer<typeof insertQuestionSchema>;
 export type InsertQuizAttempt = z.infer<typeof insertQuizAttemptSchema>;
+
+export const savedQuestionsTable = pgTable("saved_questions", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+  questionId: integer("question_id").notNull().references(() => questionsTable.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
