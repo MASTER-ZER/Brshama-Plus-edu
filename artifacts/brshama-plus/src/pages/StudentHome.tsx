@@ -808,6 +808,7 @@ const EGYPTIAN_GOVERNORATES_PROFILE = [
 function ProfileTab({ user, headers, setUser }: { user: any; headers: any; setUser: any }) {
   const { logout } = useAuth();
   const { isInstallable, isInstalled, showModal, install, dismiss, isIOS } = usePWAInstall();
+  const [, navigate] = useLocation();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -1062,6 +1063,25 @@ function ProfileTab({ user, headers, setUser }: { user: any; headers: any; setUs
           ))}
         </div>
       </div>
+
+      {/* ── Quiz Saved Button ── */}
+      {(myStats?.savedQuestions ?? 0) > 0 && (
+        <button
+          onClick={() => navigate("/quiz/saved")}
+          className="w-full flex items-center gap-4 rounded-2xl p-4 text-right transition-all active:scale-[0.98]"
+          style={{ background: "linear-gradient(135deg,rgba(124,58,237,0.15),rgba(168,85,247,0.1))", border: "1px solid rgba(139,92,246,0.3)", boxShadow: "0 4px 20px rgba(124,58,237,0.2)" }}
+        >
+          <div className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0 text-2xl"
+            style={{ background: "linear-gradient(135deg,#7c3aed,#a855f7)", boxShadow: "0 4px 14px rgba(124,58,237,0.4)" }}>
+            🎯
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-white font-black text-sm">اختبر نفسك على المحفوظات</p>
+            <p className="text-violet-300/70 text-xs mt-0.5">{myStats?.savedQuestions} سؤال جاهز للمراجعة</p>
+          </div>
+          <ChevronLeft className="w-5 h-5 text-violet-400 shrink-0" />
+        </button>
+      )}
 
       {/* ── Achievements ── */}
       <div className="rounded-3xl overflow-hidden" style={{ border: "1px solid rgba(255,255,255,0.07)", background: "rgba(255,255,255,0.02)" }}>
