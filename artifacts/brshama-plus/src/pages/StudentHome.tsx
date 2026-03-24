@@ -96,7 +96,7 @@ export default function StudentHome() {
       <AnimatePresence mode="wait">
         {activeTab === "feed" && (
           <motion.div key="feed" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }} transition={{ duration: 0.22 }}>
-            <FeedTab />
+            <HomeTab user={user} courses={courses} coursesLoading={coursesLoading} headers={headers} />
           </motion.div>
         )}
         {activeTab === "leaderboard" && (
@@ -106,7 +106,7 @@ export default function StudentHome() {
         )}
         {activeTab === "profile" && (
           <motion.div key="profile" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }} transition={{ duration: 0.22 }}>
-            <ProfileHomeTab user={user} headers={headers} setUser={setUser} courses={courses} coursesLoading={coursesLoading} />
+            <ProfileTab user={user} headers={headers} setUser={setUser} />
           </motion.div>
         )}
         {activeTab === "community" && (
@@ -121,6 +121,105 @@ export default function StudentHome() {
         )}
       </AnimatePresence>
     </StudentLayout>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════
+   HOME TAB — الصفحة الرئيسية الشاملة
+   Shows: greeting + courses + quick links + social feed
+═══════════════════════════════════════════════════════════ */
+function HomeTab({ user, courses, coursesLoading, headers }: {
+  user: any; courses: any[] | undefined; coursesLoading: boolean; headers: any;
+}) {
+  const [, navigate] = useLocation();
+  const [myStats, setMyStats] = useState<any>(null);
+
+  useEffect(() => {
+    const token = localStorage.getItem("auth_token");
+    fetch("/api/student/my-stats", { headers: token ? { Authorization: `Bearer ${token}` } : {} })
+      .then(r => r.json()).then(setMyStats).catch(() => {});
+  }, []);
+
+  const GRADE_LABELS: Record<string, string> = {
+    "1": "الأول الثانوي", "2": "الثاني الثانوي", "3": "الثالث الثانوي",
+    "prep1": "الأول الإعدادي", "prep2": "الثاني الإعدادي", "prep3": "الثالث الإعدادي",
+  };
+
+  return (
+    <div className="space-y-6 pb-4">
+
+      {/* ── Greeting ── */}
+      <div className="flex items-center justify-between">
+        <div>
+          <p className="text-white/40 text-xs font-bold">أهلاً بك 👋</p>
+          <h2 className="text-xl font-black text-white mt-0.5">{user?.fullName?.split(" ")[0] || "الطالب"}</h2>
+          {user?.grade && (
+            <span className="text-xs text-violet-300/70 font-bold">{GRADE_LABELS[user.grade] || user.grade}</span>
+          )}
+        </div>
+        {myStats && (
+          <div className="flex items-center gap-2">
+            <div className="flex flex-col items-center px-3 py-2 rounded-2xl"
+              style={{ background: "rgba(251,191,36,0.1)", border: "1px solid rgba(251,191,36,0.2)" }}>
+              <span className="text-amber-400 font-black text-base leading-none">{myStats.starsEarned ?? 0}</span>
+              <span className="text-[10px] text-amber-400/60 font-bold mt-0.5">⭐ نجمة</span>
+            </div>
+            <div className="flex flex-col items-center px-3 py-2 rounded-2xl"
+              style={{ background: "rgba(255,107,0,0.1)", border: "1px solid rgba(255,107,0,0.2)" }}>
+              <span className="text-orange-400 font-black text-base leading-none">{myStats.streak ?? 0}</span>
+              <span className="text-[10px] text-orange-400/60 font-bold mt-0.5">🔥 يوم</span>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* ── Quick Access Cards ── */}
+      <div className="grid grid-cols-3 gap-2.5">
+        {[
+          { icon: "🔖", label: "محفوظاتي", sub: `${myStats?.savedQuestions ?? 0} سؤال`, color: "#10b981", border: "rgba(16,185,129,0.25)", bg: "rgba(16,185,129,0.08)", onClick: () => navigate("/home") },
+          { icon: "🎯", label: "اختبر نفسك", sub: "على المحفوظات", color: "#8b5cf6", border: "rgba(139,92,246,0.25)", bg: "rgba(139,92,246,0.08)", onClick: () => navigate("/quiz/saved") },
+          { icon: "📋", label: "رحلاتي", sub: "اشتراكاتي", color: "#f59e0b", border: "rgba(245,158,11,0.25)", bg: "rgba(245,158,11,0.08)", onClick: () => navigate("/my-orders") },
+        ].map((card) => (
+          <button key={card.label} onClick={card.onClick}
+            className="flex flex-col items-center gap-1.5 rounded-2xl p-3 text-center active:scale-[0.97] transition-transform"
+            style={{ background: card.bg, border: `1px solid ${card.border}` }}>
+            <span className="text-2xl">{card.icon}</span>
+            <span className="text-white font-black text-xs">{card.label}</span>
+            <span className="font-bold text-[10px]" style={{ color: card.color + "99" }}>{card.sub}</span>
+          </button>
+        ))}
+      </div>
+
+      {/* ── Courses Section ── */}
+      <div>
+        <div className="flex items-center gap-2 mb-4">
+          <Sparkles className="w-4 h-4 text-amber-400" />
+          <h3 className="text-base font-black text-white">مواد الصف</h3>
+          <span className="text-white/30 text-xs mr-auto">{courses?.length ?? 0} مادة</span>
+        </div>
+
+        {coursesLoading ? (
+          <LoadingSpinner color="#a855f7" />
+        ) : !courses?.length ? (
+          <div className="rounded-2xl p-8 text-center" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)" }}>
+            <div className="text-4xl mb-3">📚</div>
+            <p className="text-white/40 font-bold text-sm">لا توجد مواد متاحة حالياً</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {courses.map((course: any, idx: number) => (
+              <PowerUpCard key={course.id} course={course} idx={idx} />
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* ── Social Feed ── */}
+      <div style={{ borderTop: "1px solid rgba(255,255,255,0.06)", paddingTop: "16px" }}>
+        <FeedTab />
+      </div>
+
+    </div>
   );
 }
 
@@ -302,6 +401,10 @@ function PowerUpCard({ course, idx }: { course: any; idx: number }) {
                 <span className={cn("flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-black backdrop-blur border", "bg-green-500/20 text-green-300 border-green-400/40")}>
                   <CheckCircle className="w-3 h-3" /> مشترك
                 </span>
+              ) : (Number(course.price) === 0) ? (
+                <span className="flex items-center gap-1 bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 px-2.5 py-1 rounded-full text-xs font-black backdrop-blur">
+                  🎁 مجاني
+                </span>
               ) : (
                 <span className="flex items-center gap-1 bg-black/40 text-white/50 border border-white/10 px-2.5 py-1 rounded-full text-xs backdrop-blur">
                   <Lock className="w-3 h-3" /> {formatEGP(course.price)}
@@ -352,13 +455,15 @@ function PowerUpCard({ course, idx }: { course: any; idx: number }) {
               style={{
                 background: course.isSubscribed
                   ? `linear-gradient(135deg, ${theme.particle}dd, ${theme.particle}99)`
+                  : Number(course.price) === 0
+                  ? "linear-gradient(135deg,rgba(16,185,129,0.7),rgba(5,150,105,0.6))"
                   : "rgba(255,255,255,0.07)",
                 color: "white",
-                boxShadow: course.isSubscribed && hovered ? theme.glow : "none",
+                boxShadow: course.isSubscribed && hovered ? theme.glow : Number(course.price) === 0 && hovered ? "0 0 20px rgba(16,185,129,0.4)" : "none",
               }}
             >
               <PlayCircle className="w-4 h-4" />
-              {course.isSubscribed ? "استكمل رحلتك 🚀" : "اشترك الآن"}
+              {course.isSubscribed ? "استكمل رحلتك 🚀" : Number(course.price) === 0 ? "ادخل مجاناً 🎁" : "اشترك الآن"}
             </div>
           </div>
         </div>

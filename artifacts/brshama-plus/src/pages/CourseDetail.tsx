@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { useRoute, Link } from "wouter";
+import { useRoute, Link, useLocation } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   PlayCircle, Lock, CheckCircle, Clock, BookOpen,
-  Zap, ChevronLeft, Trophy, Star, Flame, Target, Shield
+  Zap, ChevronLeft, Trophy, Star, Flame, Target, Shield, Loader2
 } from "lucide-react";
 import { useGetCourse } from "@workspace/api-client-react";
 import { useAuthHeaders } from "@/hooks/use-auth";
@@ -22,9 +22,28 @@ export default function CourseDetail() {
   const [, params] = useRoute("/courses/:id");
   const courseId = parseInt(params?.id || "0");
   const headers = useAuthHeaders();
+  const [, navigate] = useLocation();
   const [expandedUnit, setExpandedUnit] = useState<number | null>(0);
+  const [enrolling, setEnrolling] = useState(false);
 
-  const { data: course, isLoading } = useGetCourse(courseId, { ...headers, query: { enabled: !!courseId } });
+  const { data: course, isLoading, refetch } = useGetCourse(courseId, { ...headers, query: { enabled: !!courseId } });
+
+  const handleFreeEnroll = async () => {
+    setEnrolling(true);
+    try {
+      const token = localStorage.getItem("auth_token");
+      const res = await fetch("/api/payments/request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ courseId, paymentMethodId: 0, couponCode: undefined }),
+      });
+      const data = await res.json();
+      if (data.freeEnrollment || res.ok) {
+        await refetch();
+      }
+    } catch { /* ignore */ }
+    finally { setEnrolling(false); }
+  };
 
   if (isLoading) {
     return (
@@ -107,6 +126,29 @@ export default function CourseDetail() {
               <div className="flex items-center justify-center gap-2 bg-green-500/15 border border-green-500/30 rounded-2xl py-3 text-green-300 font-bold text-sm">
                 <Shield className="w-4 h-4" />
                 وصول كامل للمحتوى
+              </div>
+            ) : Number(course.price) === 0 ? (
+              <div className="space-y-3">
+                <div className="flex items-center justify-center gap-2 bg-emerald-500/10 border border-emerald-400/25 rounded-2xl py-2.5">
+                  <span className="text-2xl">🎁</span>
+                  <div className="text-center">
+                    <p className="text-emerald-300 font-black text-sm">هذه المادة مجانية 100%</p>
+                    <p className="text-white/35 text-xs">لا يلزم أي دفع</p>
+                  </div>
+                </div>
+                <button
+                  onClick={handleFreeEnroll}
+                  disabled={enrolling}
+                  className="w-full flex items-center justify-center gap-2 text-white py-3.5 rounded-2xl font-black text-base transition-all active:scale-[0.98] disabled:opacity-60"
+                  style={{ background: "linear-gradient(135deg,#10b981,#059669)", boxShadow: "0 6px 20px rgba(16,185,129,0.35)" }}
+                >
+                  {enrolling ? <Loader2 className="w-5 h-5 animate-spin" /> : <PlayCircle className="w-5 h-5" />}
+                  {enrolling ? "جاري التسجيل..." : "ادخل مجاناً الآن 🎁"}
+                </button>
+                <div className="flex justify-center gap-4 text-[11px] text-white/40">
+                  <span className="flex items-center gap-1"><CheckCircle className="w-3 h-3 text-emerald-500" /> تسجيل فوري</span>
+                  <span className="flex items-center gap-1"><Clock className="w-3 h-3" /> وصول لامحدود</span>
+                </div>
               </div>
             ) : (
               <div className="space-y-3">
