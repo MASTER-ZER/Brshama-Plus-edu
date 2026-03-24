@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
-import { usersTable, subscriptionsTable, coursesTable, quizAttemptsTable, dailySnapsTable, suggestionsTable, savedQuestionsTable, notificationsTable, platformSettingsTable, questionsTable, savedSlidesTable, faqItemsTable, staticPagesTable, gradeSocialLinksTable } from "@workspace/db/schema";
+import { usersTable, subscriptionsTable, coursesTable, quizAttemptsTable, dailySnapsTable, suggestionsTable, savedQuestionsTable, notificationsTable, platformSettingsTable, questionsTable, savedSlidesTable, faqItemsTable, staticPagesTable, gradeSocialLinksTable, pollsTable, pollOptionsTable, pollResponsesTable } from "@workspace/db/schema";
 import { eq, and, desc, sql } from "drizzle-orm";
 import { authenticate, AuthRequest } from "../middlewares/authenticate.js";
 import { TG } from "../lib/telegram.js";
@@ -395,6 +395,63 @@ router.get("/grade-links", authenticate, async (req: AuthRequest, res) => {
   if (!user?.grade) return res.json({ whatsappUrl: null, telegramUrl: null });
   const [link] = await db.select().from(gradeSocialLinksTable).where(eq(gradeSocialLinksTable.grade, user.grade));
   return res.json({ whatsappUrl: link?.whatsappUrl || null, telegramUrl: link?.telegramUrl || null });
+});
+
+// ── Polls ────────────────────────────────────────────────────────────────────
+router.get("/polls", authenticate, async (req: AuthRequest, res) => {
+  const user = req.user!;
+  const polls = await db.select().from(pollsTable)
+    .where(eq(pollsTable.isActive, true))
+    .orderBy(desc(pollsTable.createdAt));
+
+  const result = await Promise.all(polls.map(async poll => {
+    const options = await db.select().from(pollOptionsTable)
+      .where(eq(pollOptionsTable.pollId, poll.id))
+      .orderBy(pollOptionsTable.orderIndex);
+
+    const responses = await db.select().from(pollResponsesTable)
+      .where(eq(pollResponsesTable.pollId, poll.id));
+
+    const userVotes = responses.filter(r => r.userId === user.id).map(r => r.optionId);
+
+    const optionsWithCounts = options.map(opt => ({
+      ...opt,
+      count: responses.filter(r => r.optionId === opt.id).length,
+    }));
+
+    return {
+      ...poll,
+      options: optionsWithCounts,
+      totalVotes: responses.length,
+      userVotes,
+      hasVoted: userVotes.length > 0,
+    };
+  }));
+
+  return res.json({ polls: result });
+});
+
+router.post("/polls/:id/vote", authenticate, async (req: AuthRequest, res) => {
+  const user = req.user!;
+  const pollId = parseInt(req.params.id);
+  const { optionIds } = req.body;
+
+  const [poll] = await db.select().from(pollsTable).where(eq(pollsTable.id, pollId));
+  if (!poll || !poll.isActive) return res.status(404).json({ error: "استطلاع غير موجود" });
+
+  const existing = await db.select().from(pollResponsesTable)
+    .where(and(eq(pollResponsesTable.pollId, pollId), eq(pollResponsesTable.userId, user.id)));
+
+  if (existing.length > 0) return res.status(400).json({ error: "لقد صوتت من قبل" });
+
+  const ids: number[] = Array.isArray(optionIds) ? optionIds : [optionIds];
+  const toInsert = poll.allowMultiple ? ids : [ids[0]];
+
+  for (const optionId of toInsert) {
+    await db.insert(pollResponsesTable).values({ pollId, optionId, userId: user.id });
+  }
+
+  return res.json({ success: true });
 });
 
 export default router;

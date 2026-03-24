@@ -40,6 +40,7 @@ const NAV = [
   { href: "/coupons", label: "كوبونات الخصم", icon: Tag },
   { href: "/payment-methods", label: "طرق الدفع", icon: Wallet },
   { href: "/admins", label: "المشرفين", icon: Shield },
+  { href: "/polls", label: "استطلاعات الرأي", icon: BarChart2 },
   { href: "/faq", label: "الأسئلة الشائعة", icon: HelpCircle },
   { href: "/static-pages", label: "الصفحات الثابتة", icon: FileText },
   { href: "/grade-links", label: "روابط المجموعات", icon: Link2 },

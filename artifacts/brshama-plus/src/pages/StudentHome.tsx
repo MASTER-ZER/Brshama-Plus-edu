@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   PlayCircle, CheckCircle, BookOpen, User,
@@ -483,6 +483,7 @@ function SavedQuestionsTab() {
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState<number | null>(null);
   const [removingId, setRemovingId] = useState<number | null>(null);
+  const [, navigate] = useLocation();
   const BASE = import.meta.env.BASE_URL?.replace(/\/$/, "");
 
   const load = () => {
@@ -524,9 +525,18 @@ function SavedQuestionsTab() {
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center gap-2 mb-2">
-        <div className="w-2 h-2 rounded-full bg-emerald-400" />
-        <p className="text-emerald-400 font-black text-sm">{questions.length} سؤال محفوظ</p>
+      <div className="flex items-center justify-between mb-2">
+        <div className="flex items-center gap-2">
+          <div className="w-2 h-2 rounded-full bg-emerald-400" />
+          <p className="text-emerald-400 font-black text-sm">{questions.length} سؤال محفوظ</p>
+        </div>
+        <button
+          onClick={() => navigate("/quiz/saved")}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black text-white"
+          style={{ background: "linear-gradient(135deg,#7c3aed,#a855f7)", boxShadow: "0 4px 12px rgba(124,58,237,0.3)" }}
+        >
+          🎯 اختبر نفسك
+        </button>
       </div>
       {questions.map((q, i) => {
         const isOpen = expanded === q.questionId;

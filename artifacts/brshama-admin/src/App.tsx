@@ -19,6 +19,7 @@ import FinancialReports from "@/pages/FinancialReports";
 import FAQ from "@/pages/FAQ";
 import StaticPages from "@/pages/StaticPages";
 import GradeLinks from "@/pages/GradeLinks";
+import Polls from "@/pages/Polls";
 
 const queryClient = new QueryClient();
 
@@ -42,6 +43,7 @@ function Router() {
       <Route path="/faq" component={FAQ} />
       <Route path="/static-pages" component={StaticPages} />
       <Route path="/grade-links" component={GradeLinks} />
+      <Route path="/polls" component={Polls} />
     </Switch>
   );
 }

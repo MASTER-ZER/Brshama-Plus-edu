@@ -881,6 +881,9 @@ export function FeedTab() {
         </div>
       )}
 
+      {/* ── Polls ── */}
+      <PollsSection />
+
       {/* ── Social Links ── */}
       <SocialLinksSection grade={(window as any).__brshama_grade} />
 
@@ -900,6 +903,114 @@ export function FeedTab() {
           />
         )}
       </AnimatePresence>
+    </div>
+  );
+}
+
+/* ── Polls Section ─────────────────────────────────────────── */
+type PollOption = { id: number; text: string; count: number };
+type Poll = { id: number; title: string; description: string; options: PollOption[]; totalVotes: number; userVotes: number[]; hasVoted: boolean; allowMultiple: boolean };
+
+function PollsSection() {
+  const [polls, setPolls] = useState<Poll[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [voting, setVoting] = useState<number | null>(null);
+  const [selected, setSelected] = useState<Record<number, number[]>>({});
+
+  useEffect(() => {
+    authFetch(`${BASE}/api/student/polls`)
+      .then(r => r.json())
+      .then(d => setPolls(d.polls || []))
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, []);
+
+  const vote = async (poll: Poll) => {
+    const picks = selected[poll.id] || [];
+    if (picks.length === 0) return;
+    setVoting(poll.id);
+    try {
+      await authFetch(`${BASE}/api/student/polls/${poll.id}/vote`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ optionIds: picks }),
+      });
+      setPolls(prev => prev.map(p => p.id !== poll.id ? p : {
+        ...p,
+        hasVoted: true,
+        userVotes: picks,
+        totalVotes: p.totalVotes + 1,
+        options: p.options.map(o => picks.includes(o.id) ? { ...o, count: o.count + 1 } : o),
+      }));
+    } catch { } finally { setVoting(null); }
+  };
+
+  const toggle = (pollId: number, optionId: number, allowMultiple: boolean) => {
+    setSelected(prev => {
+      const cur = prev[pollId] || [];
+      if (allowMultiple) {
+        return { ...prev, [pollId]: cur.includes(optionId) ? cur.filter(id => id !== optionId) : [...cur, optionId] };
+      }
+      return { ...prev, [pollId]: cur[0] === optionId ? [] : [optionId] };
+    });
+  };
+
+  if (loading || polls.length === 0) return null;
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center gap-2">
+        <div className="w-1 h-4 rounded-full bg-violet-400" />
+        <p className="text-white/50 text-xs font-black tracking-wider">استطلاعات الرأي</p>
+      </div>
+      {polls.map(poll => (
+        <div key={poll.id} className="rounded-2xl p-4 space-y-3" style={{ background: "rgba(139,92,246,0.06)", border: "1px solid rgba(139,92,246,0.15)" }}>
+          <div>
+            <p className="text-white font-black text-sm">{poll.title}</p>
+            {poll.description && <p className="text-white/40 text-xs mt-0.5">{poll.description}</p>}
+          </div>
+          <div className="space-y-2">
+            {poll.options.map(opt => {
+              const pct = poll.totalVotes > 0 ? Math.round((opt.count / poll.totalVotes) * 100) : 0;
+              const isSelected = (selected[poll.id] || []).includes(opt.id) || poll.userVotes.includes(opt.id);
+              return (
+                <button key={opt.id}
+                  onClick={() => !poll.hasVoted && toggle(poll.id, opt.id, poll.allowMultiple)}
+                  disabled={poll.hasVoted}
+                  className="w-full rounded-xl overflow-hidden relative transition-all text-right"
+                  style={{
+                    background: isSelected ? "rgba(139,92,246,0.18)" : "rgba(255,255,255,0.04)",
+                    border: `1px solid ${isSelected ? "rgba(139,92,246,0.4)" : "rgba(255,255,255,0.08)"}`,
+                  }}
+                >
+                  {poll.hasVoted && (
+                    <div className="absolute inset-0 right-0 rounded-xl" style={{ width: `${pct}%`, background: "rgba(139,92,246,0.12)", transition: "width 0.5s ease" }} />
+                  )}
+                  <div className="relative flex items-center gap-2 px-4 py-2.5">
+                    <div className={`w-4 h-4 rounded-full border-2 flex-shrink-0 flex items-center justify-center ${isSelected ? "border-violet-400 bg-violet-400" : "border-white/25"}`}>
+                      {isSelected && <div className="w-1.5 h-1.5 bg-white rounded-full" />}
+                    </div>
+                    <span className="flex-1 text-white text-sm font-bold">{opt.text}</span>
+                    {poll.hasVoted && <span className="text-violet-300 text-xs font-black">{pct}٪</span>}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="text-white/25 text-xs">{poll.totalVotes} مشارك</span>
+            {!poll.hasVoted ? (
+              <button onClick={() => vote(poll)} disabled={voting === poll.id || !(selected[poll.id]?.length)}
+                className="px-4 py-1.5 rounded-xl text-xs font-black text-white disabled:opacity-40 transition-all"
+                style={{ background: "linear-gradient(135deg,#7c3aed,#a855f7)" }}>
+                {voting === poll.id ? "جاري..." : "تصويت"}
+              </button>
+            ) : (
+              <span className="text-violet-400 text-xs font-black">✓ صوتت</span>
+            )}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

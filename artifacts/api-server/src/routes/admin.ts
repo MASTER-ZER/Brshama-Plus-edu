@@ -7,6 +7,7 @@ import {
   telegramRecipientsTable, suggestionsTable, adminMessagesTable,
   notificationsTable, platformSettingsTable,
   faqItemsTable, staticPagesTable, gradeSocialLinksTable,
+  pollsTable, pollOptionsTable, pollResponsesTable,
 } from "@workspace/db/schema";
 import { eq, and, sql, gte, count, ne, lt, desc } from "drizzle-orm";
 import { authenticate, requireAdmin, AuthRequest } from "../middlewares/authenticate.js";
@@ -936,6 +937,93 @@ router.put("/grade-links/:grade", authenticate, requireAdmin, async (req, res) =
     .onConflictDoUpdate({ target: gradeSocialLinksTable.grade, set: { whatsappUrl: whatsappUrl || null, telegramUrl: telegramUrl || null, updatedAt: new Date() } })
     .returning();
   return res.json(link);
+});
+
+// ── Polls Admin ──────────────────────────────────────────────────────────────
+router.get("/polls", authenticate, requireAdmin, async (_req, res) => {
+  const polls = await db.select().from(pollsTable).orderBy(desc(pollsTable.createdAt));
+  const result = await Promise.all(polls.map(async poll => {
+    const options = await db.select().from(pollOptionsTable)
+      .where(eq(pollOptionsTable.pollId, poll.id)).orderBy(pollOptionsTable.orderIndex);
+    const responseCount = await db.select({ c: count() }).from(pollResponsesTable)
+      .where(eq(pollResponsesTable.pollId, poll.id));
+    return { ...poll, options, responseCount: responseCount[0]?.c ?? 0 };
+  }));
+  return res.json({ polls: result });
+});
+
+router.post("/polls", authenticate, requireAdmin, async (req, res) => {
+  const { title, description, allowMultiple, targetGrade, options } = req.body;
+  const [poll] = await db.insert(pollsTable)
+    .values({ title, description: description || "", allowMultiple: !!allowMultiple, targetGrade: targetGrade || null })
+    .returning();
+  if (Array.isArray(options)) {
+    for (let i = 0; i < options.length; i++) {
+      await db.insert(pollOptionsTable).values({ pollId: poll.id, text: options[i], orderIndex: i });
+    }
+  }
+  return res.status(201).json(poll);
+});
+
+router.put("/polls/:id", authenticate, requireAdmin, async (req, res) => {
+  const id = parseInt(req.params.id);
+  const { title, description, isActive, allowMultiple, targetGrade, closedAt } = req.body;
+  const updates: any = {};
+  if (title !== undefined) updates.title = title;
+  if (description !== undefined) updates.description = description;
+  if (isActive !== undefined) updates.isActive = isActive;
+  if (allowMultiple !== undefined) updates.allowMultiple = allowMultiple;
+  if (targetGrade !== undefined) updates.targetGrade = targetGrade || null;
+  if (closedAt !== undefined) updates.closedAt = closedAt ? new Date(closedAt) : null;
+  const [updated] = await db.update(pollsTable).set(updates).where(eq(pollsTable.id, id)).returning();
+  return res.json(updated);
+});
+
+router.delete("/polls/:id", authenticate, requireAdmin, async (req, res) => {
+  const id = parseInt(req.params.id);
+  await db.delete(pollsTable).where(eq(pollsTable.id, id));
+  return res.json({ success: true });
+});
+
+router.get("/polls/:id/results", authenticate, requireAdmin, async (req, res) => {
+  const id = parseInt(req.params.id);
+  const [poll] = await db.select().from(pollsTable).where(eq(pollsTable.id, id));
+  if (!poll) return res.status(404).json({ error: "not found" });
+  const options = await db.select().from(pollOptionsTable)
+    .where(eq(pollOptionsTable.pollId, id)).orderBy(pollOptionsTable.orderIndex);
+  const responses = await db.select().from(pollResponsesTable).where(eq(pollResponsesTable.pollId, id));
+  const optionsWithCounts = options.map(opt => ({
+    ...opt,
+    count: responses.filter(r => r.optionId === opt.id).length,
+  }));
+  return res.json({ poll, options: optionsWithCounts, totalVotes: responses.length });
+});
+
+// Auto-grade promotion (manual trigger for admin)
+router.post("/promote-grades", authenticate, requireAdmin, async (_req, res) => {
+  const gradeProgression: Record<string, string> = {
+    grade4_primary: "grade5_primary",
+    grade5_primary: "grade6_primary",
+    grade6_primary: "grade1_middle",
+    grade1_middle: "grade2_middle",
+    grade2_middle: "grade3_middle",
+    grade3_middle: "grade1_high",
+    grade1_high: "grade2_high",
+    grade2_high: "grade3_high",
+    grade3_high: "grade3_high",
+    grade1_high_science: "grade2_high_science",
+    grade2_high_science: "grade3_high_science",
+    grade1_high_arts: "grade2_high_arts",
+    grade2_high_arts: "grade3_high_arts",
+  };
+  let promoted = 0;
+  for (const [from, to] of Object.entries(gradeProgression)) {
+    const result = await db.update(usersTable)
+      .set({ grade: to })
+      .where(eq(usersTable.grade, from));
+    promoted += (result as any).rowCount || 0;
+  }
+  return res.json({ success: true, promoted });
 });
 
 export default router;
