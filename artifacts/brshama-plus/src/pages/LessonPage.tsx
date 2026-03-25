@@ -152,14 +152,39 @@ function QuizResultsScreen({ result, quizTitle, lessonId, onRetry }: { result: Q
                       : <AlertCircle className="w-5 h-5 text-red-400" />}
                   </div>
                 </div>
-                <div className="space-y-1 mt-2">
-                  {q.correct ? (
-                    <p className="text-xs text-green-400">✓ إجابتك الصحيحة: <span className="font-bold">{q.options[q.correctIndex]}</span></p>
-                  ) : (
-                    <>
-                      <p className="text-xs text-red-400">إجابتك: <span className="font-bold">{q.selectedIndex >= 0 ? q.options[q.selectedIndex] : "لم تجب"}</span></p>
-                      <p className="text-xs text-green-400">الصحيح: <span className="font-bold">{q.options[q.correctIndex]}</span></p>
-                    </>
+                <div className="space-y-1.5 mt-3">
+                  {q.options.map((opt, optIdx) => {
+                    const isCorrect = optIdx === q.correctIndex;
+                    const isWrong = !q.correct && optIdx === q.selectedIndex;
+                    return (
+                      <div
+                        key={optIdx}
+                        className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold"
+                        style={{
+                          background: isCorrect
+                            ? "rgba(34,197,94,0.12)"
+                            : isWrong
+                              ? "rgba(239,68,68,0.10)"
+                              : "rgba(255,255,255,0.03)",
+                          border: `1px solid ${isCorrect ? "rgba(34,197,94,0.3)" : isWrong ? "rgba(239,68,68,0.25)" : "rgba(255,255,255,0.05)"}`,
+                          color: isCorrect ? "#4ade80" : isWrong ? "#f87171" : "rgba(255,255,255,0.35)",
+                        }}
+                      >
+                        <span className="w-5 h-5 rounded-full flex items-center justify-center shrink-0 text-[10px] font-black"
+                          style={{
+                            background: isCorrect ? "rgba(34,197,94,0.2)" : isWrong ? "rgba(239,68,68,0.2)" : "rgba(255,255,255,0.05)",
+                            border: `1px solid ${isCorrect ? "rgba(34,197,94,0.4)" : isWrong ? "rgba(239,68,68,0.3)" : "rgba(255,255,255,0.1)"}`,
+                          }}>
+                          {isCorrect ? "✓" : isWrong ? "✗" : String.fromCharCode(0x0627 + optIdx)}
+                        </span>
+                        <span className="flex-1">{opt}</span>
+                        {isCorrect && <span className="text-green-400 text-[10px]">الصحيح</span>}
+                        {isWrong && <span className="text-red-400 text-[10px]">إجابتك</span>}
+                      </div>
+                    );
+                  })}
+                  {q.selectedIndex < 0 && !q.correct && (
+                    <p className="text-xs text-amber-400 mt-1">⚠ لم تجب على هذا السؤال</p>
                   )}
                 </div>
               </div>
@@ -297,6 +322,8 @@ export default function LessonPage() {
   const [savingQId, setSavingQId] = useState<number | null>(null);
   const [savedSlideUrls, setSavedSlideUrls] = useState<Set<string>>(new Set());
   const [savingSlide, setSavingSlide] = useState(false);
+  // shuffleInfo: maps questionId → perm array where perm[displayIdx] = originalIdx
+  const [shuffleInfo, setShuffleInfo] = useState<Record<number, number[]>>({});
 
   const BASE = import.meta.env.BASE_URL?.replace(/\/$/, "");
 
@@ -381,7 +408,7 @@ export default function LessonPage() {
     setSavingSlide(false);
   };
 
-  const startQuiz = () => {
+  const startQuiz = (quiz?: any) => {
     setQuizStarted(true);
     setCurrentQuestion(0);
     setAnswers({});
@@ -393,6 +420,20 @@ export default function LessonPage() {
     setShowHint(false);
     setFeedback(null);
     setLockedQuestions(new Set());
+    // Compute shuffle permutations for all questions
+    const quizToShuffle = quiz || activeQuiz;
+    if (quizToShuffle?.questions) {
+      const info: Record<number, number[]> = {};
+      for (const q of quizToShuffle.questions) {
+        const perm = q.options.map((_: string, i: number) => i);
+        for (let i = perm.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [perm[i], perm[j]] = [perm[j], perm[i]];
+        }
+        info[q.id] = perm;
+      }
+      setShuffleInfo(info);
+    }
     // Fetch saved question IDs for this user
     authFetch(`${BASE}/api/student/saved-questions/ids`)
       .then(r => r.json())
@@ -416,11 +457,14 @@ export default function LessonPage() {
     setSavingQId(null);
   };
 
-  const handleAnswerSelect = (qId: number, idx: number) => {
+  const handleAnswerSelect = (qId: number, displayIdx: number) => {
     if (lockedQuestions.has(qId)) return;
-    setAnswers(prev => ({ ...prev, [qId]: idx }));
     const q = activeQuiz!.questions[currentQuestion] as QuizQuestion;
-    const isCorrect = idx === q.correctIndex;
+    // Convert display index to original index using shuffle permutation
+    const perm = shuffleInfo[qId] || q.options.map((_: string, i: number) => i);
+    const originalIdx = perm[displayIdx];
+    setAnswers(prev => ({ ...prev, [qId]: originalIdx }));
+    const isCorrect = originalIdx === q.correctIndex;
     setFeedback({ correct: isCorrect, explanation: isCorrect ? (q.correctExplanation || null) : (q.incorrectExplanation || null) });
     setLockedQuestions(prev => new Set([...prev, qId]));
     setShowHint(false);
@@ -489,7 +533,7 @@ export default function LessonPage() {
           result={quizResult}
           quizTitle={activeQuiz.title}
           lessonId={lessonId}
-          onRetry={() => { setQuizResult(null); startQuiz(); }}
+          onRetry={() => { setQuizResult(null); startQuiz(activeQuiz); }}
         />
         <div className="text-center mt-4 pb-8">
           <button
@@ -765,7 +809,7 @@ export default function LessonPage() {
                         <p className="text-amber-400 text-sm font-bold mb-1">⚠️ ملاحظة</p>
                         <p className="text-amber-400/70 text-sm">الوقت يبدأ بمجرد الضغط على "ابدأ". بعد اختيار الإجابة تظهر التغذية الراجعة فوراً ولا يمكن تغيير الإجابة.</p>
                       </div>
-                      <button onClick={() => { setActiveQuizIndex(0); startQuiz(); }} className="btn-accent text-xl px-16 py-4 rounded-2xl shadow-[0_0_30px_rgba(245,158,11,0.3)]">
+                      <button onClick={() => { setActiveQuizIndex(0); startQuiz(quizzesList[0]); }} className="btn-accent text-xl px-16 py-4 rounded-2xl shadow-[0_0_30px_rgba(245,158,11,0.3)]">
                         ابدأ الامتحان الآن 🚀
                       </button>
                     </div>
@@ -774,7 +818,7 @@ export default function LessonPage() {
                       {quizzesList.map((q: any, i: number) => (
                         <button
                           key={q.id || i}
-                          onClick={() => { setActiveQuizIndex(i); startQuiz(); }}
+                          onClick={() => { setActiveQuizIndex(i); startQuiz(quizzesList[i]); }}
                           className="w-full text-right bg-black/40 hover:bg-black/60 border border-white/10 hover:border-accent/40 rounded-2xl p-5 transition-all group"
                         >
                           <div className="flex items-center justify-between">
@@ -962,9 +1006,11 @@ export default function LessonPage() {
                     {currentQ?.optionsType === "image" ? (
                       /* ── Image options: 2×2 glass tile grid ── */
                       <div className="grid grid-cols-2 gap-3 mb-4">
-                        {currentQ?.options.map((opt, idx) => {
-                          const isSelected = answers[qId] === idx;
-                          const isCorrectOpt = idx === currentQ.correctIndex;
+                        {(shuffleInfo[qId] || currentQ?.options.map((_: string, i: number) => i)).map((origIdx: number, displayIdx: number) => {
+                          const opt = currentQ!.options[origIdx];
+                          const isSelected = answers[qId] === origIdx;
+                          const isCorrectOpt = origIdx === currentQ!.correctIndex;
+                          const idx = displayIdx;
                           const showResult = isQuestionLocked;
                           const isWrongSelected = showResult && isSelected && !isCorrectOpt;
                           const isGolden = showResult && isCorrectOpt;
@@ -1012,9 +1058,11 @@ export default function LessonPage() {
                     ) : (
                       /* ── Text options: vertical list ── */
                       <div className="space-y-3 mb-4">
-                        {currentQ?.options.map((opt, idx) => {
-                          const isSelected = answers[qId] === idx;
-                          const isCorrectOpt = idx === currentQ.correctIndex;
+                        {(shuffleInfo[qId] || currentQ?.options.map((_: string, i: number) => i)).map((origIdx: number, displayIdx: number) => {
+                          const opt = currentQ!.options[origIdx];
+                          const isSelected = answers[qId] === origIdx;
+                          const isCorrectOpt = origIdx === currentQ!.correctIndex;
+                          const idx = displayIdx;
                           const showResult = isQuestionLocked;
                           const isWrongSelected = showResult && isSelected && !isCorrectOpt;
                           const isGolden = showResult && isCorrectOpt;

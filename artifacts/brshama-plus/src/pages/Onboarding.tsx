@@ -215,7 +215,7 @@ export default function Onboarding() {
   };
 
   const goNextStep = async () => {
-    const valid = await trigger(["fullName", "phone", "gender", "birthDate", "governorate"]);
+    const valid = await trigger(["fullName", "phone", "gender", "birthDate"]);
     if (valid) setStep(1);
   };
 
