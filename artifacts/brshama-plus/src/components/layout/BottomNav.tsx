@@ -14,7 +14,7 @@ const TABS: { key: BottomTab; label: string; icon: React.FC<any>; color: string;
   { key: "competitions", label: "مسابقات",   icon: Medal,  color: "#f43f5e", glow: "rgba(244,63,94,0.6)",   side: "left" },
   { key: "leaderboard",  label: "المتصدرين", icon: Trophy, color: "#f59e0b", glow: "rgba(245,158,11,0.6)",  side: "left" },
   { key: "community",    label: "المجتمع",   icon: Users,  color: "#00b4f5", glow: "rgba(0,180,245,0.6)",   side: "right" },
-  { key: "feed",         label: "الساحة",    icon: Home,   color: "#00f5a0", glow: "rgba(0,245,160,0.6)",   side: "right" },
+  { key: "feed",         label: "الرئيسية",  icon: Home,   color: "#00f5a0", glow: "rgba(0,245,160,0.6)",   side: "right" },
 ];
 
 const LEFT  = TABS.filter(t => t.side === "left");

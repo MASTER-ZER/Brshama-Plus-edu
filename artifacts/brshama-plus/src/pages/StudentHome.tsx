@@ -15,7 +15,6 @@ import { formatEGP, cn } from "@/lib/utils";
 import { usePWAInstall } from "@/hooks/use-pwa-install";
 import { PWAInstallModal } from "@/components/PWAInstallModal";
 import { type BottomTab } from "@/components/layout/BottomNav";
-import { FeedTab } from "./tabs/FeedTab";
 import { LeaderboardTab } from "./tabs/LeaderboardTab";
 import { CommunityTab } from "./tabs/CommunityTab";
 
@@ -255,10 +254,6 @@ function HomeTab({ user, courses, coursesLoading, headers }: {
         )}
       </div>
 
-      {/* ── Social Feed ── */}
-      <div style={{ borderTop: "1px solid rgba(255,255,255,0.06)", paddingTop: "16px" }}>
-        <FeedTab />
-      </div>
 
     </div>
   );
