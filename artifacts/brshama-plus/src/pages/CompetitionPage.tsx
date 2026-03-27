@@ -131,6 +131,7 @@ export default function CompetitionPage() {
   const [glitchOption, setGlitchOption] = useState<number | null>(null);
 
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const handleSubmitRef = useRef<(timeout: boolean) => void>(() => {});
   const token = typeof window !== "undefined" ? localStorage.getItem("auth_token") : null;
   const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
 
@@ -153,7 +154,7 @@ export default function CompetitionPage() {
     if (!started || result) return;
     timerRef.current = setInterval(() => {
       setTimeLeft(t => {
-        if (t <= 1) { clearInterval(timerRef.current!); handleSubmit(true); return 0; }
+        if (t <= 1) { clearInterval(timerRef.current!); handleSubmitRef.current(true); return 0; }
         return t - 1;
       });
     }, 1000);
@@ -210,6 +211,7 @@ export default function CompetitionPage() {
     } catch { setError("خطأ في الاتصال"); }
     setSubmitting(false);
   };
+  handleSubmitRef.current = handleSubmit;
 
   const loadLeaderboard = async () => {
     try {

@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   PlayCircle, CheckCircle, BookOpen, User,
   Phone, MapPin, Camera, Loader2, Save, Zap,
-  Clock, Trophy, Shield, ChevronLeft, Sparkles, Lock, Target, Medal,
+  Clock, Trophy, LogOut, ChevronLeft, Sparkles, Lock, Target, Medal,
   Atom, FlaskConical, Globe, Calculator, Brain, Music, Palette,
   Download, Smartphone, X, Lightbulb, Bell, BellDot
 } from "lucide-react";
@@ -774,13 +774,15 @@ function SubscriptionsTab({ headers }: { headers: any }) {
         </div>
         <h3 className="text-xl font-black text-white mb-2">لا توجد رحلات بعد!</h3>
         <p className="text-white/40 mb-6 text-sm">اشترك في مادة وابدأ رحلة التفوق</p>
-        <Link href="/home" className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl font-black text-white"
-          style={{ background: "linear-gradient(135deg, #f59e0b, #ea580c)", boxShadow: "0 0 20px rgba(245,158,11,0.4)" }}>
-          <Sparkles className="w-4 h-4" /> استكشف المواد
-        </Link>
-        <Link href="/my-orders" className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-amber-400 text-sm font-bold bg-amber-500/10 border border-amber-500/30 hover:bg-amber-500/20 transition-colors">
-          <Clock className="w-4 h-4" /> تتبع طلب قائم
-        </Link>
+        <div className="flex flex-col items-center gap-3">
+          <Link href="/home" className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl font-black text-white"
+            style={{ background: "linear-gradient(135deg, #f59e0b, #ea580c)", boxShadow: "0 0 20px rgba(245,158,11,0.4)" }}>
+            <Sparkles className="w-4 h-4" /> استكشف المواد
+          </Link>
+          <Link href="/my-orders" className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-amber-400 text-sm font-bold bg-amber-500/10 border border-amber-500/30 hover:bg-amber-500/20 transition-colors">
+            <Clock className="w-4 h-4" /> تتبع طلب قائم
+          </Link>
+        </div>
       </div>
     );
   }
@@ -823,7 +825,8 @@ function SubscriptionsTab({ headers }: { headers: any }) {
                   )}
                 </div>
                 <div className="h-1.5 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.07)" }}>
-                  <div className="h-full w-[8%] rounded-full bg-gradient-to-r from-amber-400 to-orange-500" style={{ boxShadow: "0 0 6px #f59e0b" }} />
+                  <div className="h-full rounded-full bg-gradient-to-r from-amber-400 to-orange-500"
+                    style={{ width: `${Math.min(100, Math.max(5, sub.progressPercent ?? 5))}%`, boxShadow: "0 0 6px #f59e0b" }} />
                 </div>
               </div>
               <Link href={`/courses/${sub.courseId}`} className="shrink-0 w-10 h-10 rounded-xl bg-amber-500/15 hover:bg-amber-500/30 flex items-center justify-center transition-all group-hover:scale-110 group-hover:shadow-[0_0_12px_rgba(245,158,11,0.4)]">
@@ -849,14 +852,26 @@ type CompetitionBrief = {
 function CompetitionsTab() {
   const [comps, setComps] = useState<CompetitionBrief[] | null>(null);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState(false);
 
   useEffect(() => {
     const token = localStorage.getItem("auth_token");
     fetch("/api/competitions", { headers: token ? { Authorization: `Bearer ${token}` } : undefined })
-      .then(r => r.json()).then(setComps).finally(() => setLoading(false));
+      .then(r => { if (!r.ok) throw new Error(); return r.json(); })
+      .then(setComps)
+      .catch(() => setFetchError(true))
+      .finally(() => setLoading(false));
   }, []);
 
   if (loading) return <LoadingSpinner color="#f43f5e" />;
+
+  if (fetchError) return (
+    <div className="text-center py-16">
+      <div className="text-5xl mb-4">⚠️</div>
+      <h3 className="text-lg font-black text-white mb-2">تعذّر تحميل المسابقات</h3>
+      <p className="text-white/40 text-sm">تحقق من اتصالك بالإنترنت وأعد المحاولة</p>
+    </div>
+  );
 
   return (
     <div>
@@ -937,6 +952,11 @@ const EGYPTIAN_GOVERNORATES_PROFILE = [
   "أسوان","أسيوط","بني سويف","بورسعيد","دمياط","الشرقية","جنوب سيناء",
   "كفر الشيخ","مطروح","الأقصر","قنا","شمال سيناء","سوهاج","البحر الأحمر",
 ];
+
+const GRADE_LABELS_PROFILE: Record<string, string> = {
+  "1": "الأول الثانوي", "2": "الثاني الثانوي", "3": "الثالث الثانوي",
+  "prep1": "الأول الإعدادي", "prep2": "الثاني الإعدادي", "prep3": "الثالث الإعدادي",
+};
 
 function ProfileTab({ user, headers, setUser }: { user: any; headers: any; setUser: any }) {
   const { logout } = useAuth();
@@ -1034,7 +1054,7 @@ function ProfileTab({ user, headers, setUser }: { user: any; headers: any; setUs
               <p className="text-white/35 text-xs mb-2 truncate">{user?.email}</p>
               <div className="flex flex-wrap gap-1.5">
                 {user?.grade && (
-                  <span className="bg-purple-500/18 text-purple-300 text-[11px] px-2.5 py-1 rounded-full border border-purple-500/30 font-black">🎓 {user.grade}</span>
+                  <span className="bg-purple-500/18 text-purple-300 text-[11px] px-2.5 py-1 rounded-full border border-purple-500/30 font-black">🎓 {GRADE_LABELS_PROFILE[user.grade] || user.grade}</span>
                 )}
                 {user?.governorate && (
                   <span className="bg-white/6 text-white/45 text-[11px] px-2.5 py-1 rounded-full font-bold">📍 {user.governorate}</span>
@@ -1221,7 +1241,7 @@ function ProfileTab({ user, headers, setUser }: { user: any; headers: any; setUs
                 { icon: "👤", label: "الاسم",      value: user?.fullName },
                 { icon: "📞", label: "الهاتف",     value: user?.phone },
                 { icon: "📍", label: "المحافظة",   value: user?.governorate },
-                { icon: "🎓", label: "الصف",       value: user?.grade },
+                { icon: "🎓", label: "الصف",       value: user?.grade ? (GRADE_LABELS_PROFILE[user.grade] || user.grade) : null },
                 { icon: "📅", label: "الفصل",      value: user?.semester === "first" ? "التيرم الأول" : user?.semester === "second" ? "التيرم الثاني" : null },
                 { icon: "🎂", label: "تاريخ الميلاد", value: user?.birthDate ? new Date(user.birthDate).toLocaleDateString("ar-EG") : null },
               ].filter(r => r.value).map(({ icon, label, value }) => (
@@ -1244,7 +1264,7 @@ function ProfileTab({ user, headers, setUser }: { user: any; headers: any; setUs
         className="w-full py-3.5 rounded-2xl font-black text-sm flex items-center justify-center gap-2 transition-all active:scale-98"
         style={{ background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.25)", color: "rgba(239,68,68,0.9)" }}
       >
-        <Shield className="w-4 h-4" />
+        <LogOut className="w-4 h-4" />
         تسجيل الخروج
       </button>
 

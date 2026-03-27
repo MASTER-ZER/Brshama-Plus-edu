@@ -40,9 +40,12 @@ export default function CourseDetail() {
       const data = await res.json();
       if (data.freeEnrollment || res.ok) {
         await refetch();
+      } else {
+        console.error("Free enrollment failed:", data);
       }
-    } catch { /* ignore */ }
-    finally { setEnrolling(false); }
+    } catch (err) {
+      console.error("Free enrollment error:", err);
+    } finally { setEnrolling(false); }
   };
 
   // Auto-enroll free courses when page loads — student enters directly without any extra step
