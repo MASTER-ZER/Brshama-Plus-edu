@@ -5,7 +5,7 @@ import {
   PlayCircle, CheckCircle, BookOpen, User,
   Phone, MapPin, Camera, Loader2, Save, Zap,
   Clock, Trophy, Shield, ChevronLeft, Sparkles, Lock, Target, Medal,
-  Star, Atom, FlaskConical, Globe, Calculator, Brain, Music, Palette,
+  Atom, FlaskConical, Globe, Calculator, Brain, Music, Palette,
   Download, Smartphone, X, Lightbulb, Bell, BellDot
 } from "lucide-react";
 import { useGetCourses } from "@workspace/api-client-react";
@@ -931,14 +931,6 @@ function CompetitionsTab() {
 /* ═══════════════════════════════════════════════════════════
    PROFILE TAB
 ═══════════════════════════════════════════════════════════ */
-type MyStats = {
-  totalXP: number; level: number; xpInLevel: number; xpPerLevel: number;
-  totalQuizzes: number; passingQuizzes: number; starsEarned: number;
-  streak: number; activeSubscriptions: number;
-  totalCorrect: number; totalWrong: number; totalAttempts: number;
-  savedQuestions: number; savedSlides: number;
-};
-
 const EGYPTIAN_GOVERNORATES_PROFILE = [
   "القاهرة","الجيزة","الإسكندرية","الدقهلية","البحيرة","الفيوم","الغربية",
   "الإسماعيلية","المنوفية","المنيا","القليوبية","الوادي الجديد","السويس",
@@ -955,19 +947,8 @@ function ProfileTab({ user, headers, setUser }: { user: any; headers: any; setUs
   const [saving, setSaving] = useState(false);
   const [photoUploading, setPhotoUploading] = useState(false);
   const [profilePhoto, setProfilePhoto] = useState<string | null>(user?.profilePhoto || null);
-  const [photoMode, setPhotoMode] = useState<"idle" | "choose">("idle");
   const fileInputRef   = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
-
-  const [myStats, setMyStats] = useState<MyStats | null>(null);
-
-  useEffect(() => {
-    const token = localStorage.getItem("auth_token");
-    fetch("/api/student/my-stats", { headers: token ? { Authorization: `Bearer ${token}` } : {} })
-      .then(r => r.json())
-      .then(setMyStats)
-      .catch(() => {});
-  }, []);
 
   const [form, setForm] = useState({
     fullName:    user?.fullName    || "",
@@ -978,7 +959,6 @@ function ProfileTab({ user, headers, setUser }: { user: any; headers: any; setUs
 
   const uploadPhoto = async (file: File) => {
     setPhotoUploading(true);
-    setPhotoMode("idle");
     try {
       const formData = new FormData();
       formData.append("photo", file);
@@ -1016,15 +996,6 @@ function ProfileTab({ user, headers, setUser }: { user: any; headers: any; setUs
     finally { setSaving(false); }
   };
 
-  const level   = myStats?.level      ?? 1;
-  const levelXP = myStats?.xpInLevel  ?? 0;
-  const maxXP   = myStats?.xpPerLevel ?? 200;
-
-  /* Weekly streak dots (last 7 days placeholder) */
-  const weekDays  = ["أح", "إث", "ث", "أر", "خ", "ج", "س"];
-  const todayIdx  = new Date().getDay();
-  const streakVal = myStats?.streak ?? 0;
-
   return (
     <div className="max-w-xl mx-auto space-y-4">
 
@@ -1048,12 +1019,6 @@ function ProfileTab({ user, headers, setUser }: { user: any; headers: any; setUs
                     {user?.fullName?.[0] || "؟"}
                   </div>
                 )}
-              </div>
-
-              {/* Level badge */}
-              <div className="absolute -bottom-2 -right-2 w-8 h-8 rounded-full flex items-center justify-center text-xs font-black text-white border-2 border-black"
-                style={{ background: "linear-gradient(135deg,#fbbf24,#f97316)", boxShadow: "0 0 12px rgba(251,191,36,0.6)" }}>
-                {level}
               </div>
 
               {photoUploading && (
@@ -1105,137 +1070,6 @@ function ProfileTab({ user, headers, setUser }: { user: any; headers: any; setUs
           <input ref={cameraInputRef} type="file" accept="image/*" capture="user" className="hidden" onChange={e => e.target.files?.[0] && uploadPhoto(e.target.files[0])} />
           <input ref={fileInputRef}   type="file" accept="image/*"                className="hidden" onChange={e => e.target.files?.[0] && uploadPhoto(e.target.files[0])} />
 
-          {/* XP Bar */}
-          <div className="mb-1.5 flex items-center justify-between text-xs">
-            <span className="text-white/45 flex items-center gap-1"><Zap className="w-3 h-3 text-amber-400" /> المستوى {level} · {myStats?.totalXP ?? 0} XP</span>
-            <span className="text-amber-400 font-black">{levelXP}/{maxXP}</span>
-          </div>
-          <div className="h-2.5 rounded-full overflow-hidden" style={{ background: "rgba(255,255,255,0.07)" }}>
-            <motion.div
-              className="h-full rounded-full relative overflow-hidden"
-              initial={{ width: 0 }}
-              animate={{ width: `${Math.min((levelXP / maxXP) * 100, 100)}%` }}
-              transition={{ duration: 1.3, delay: 0.2, ease: "easeOut" }}
-              style={{ background: "linear-gradient(90deg,#fbbf24,#f97316)", boxShadow: "0 0 8px #fbbf24" }}
-            >
-              <div className="absolute inset-0 bg-white/20 animate-pulse" />
-            </motion.div>
-          </div>
-          <p className="text-white/20 text-[10px] mt-1">{maxXP - levelXP} XP للمستوى التالي</p>
-        </div>
-      </div>
-
-      {/* ── Weekly Streak Calendar ── */}
-      <div className="rounded-3xl p-4" style={{ background: "rgba(255,107,0,0.06)", border: "1px solid rgba(255,107,0,0.2)" }}>
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-2">
-            <span className="text-xl">🔥</span>
-            <div>
-              <p className="text-white font-black text-sm">سلسلة المذاكرة</p>
-              <p className="text-orange-400/70 text-xs">{streakVal} يوم متواصل</p>
-            </div>
-          </div>
-          <span className="text-2xl font-black text-orange-400">{streakVal}</span>
-        </div>
-        <div className="flex gap-1.5 justify-between">
-          {weekDays.map((day, i) => {
-            const isToday = i === todayIdx;
-            const isActive = i <= todayIdx && i > todayIdx - Math.min(streakVal, 7);
-            return (
-              <div key={i} className="flex-1 flex flex-col items-center gap-1">
-                <div
-                  className="w-full aspect-square rounded-lg flex items-center justify-center text-xs font-black transition-all"
-                  style={{
-                    background: isActive
-                      ? (isToday ? "linear-gradient(135deg,#ff6b00,#ff0050)" : "rgba(255,107,0,0.35)")
-                      : "rgba(255,255,255,0.05)",
-                    border: isToday ? "1.5px solid #ff6b00" : "1px solid rgba(255,255,255,0.08)",
-                    boxShadow: isToday ? "0 0 12px rgba(255,107,0,0.5)" : "none",
-                    color: isActive ? "#fff" : "rgba(255,255,255,0.2)",
-                  }}
-                >
-                  {isActive ? "🔥" : "·"}
-                </div>
-                <span className="text-[9px] text-white/30 font-black">{day}</span>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* ── Stats Row ── */}
-      <div className="grid grid-cols-4 gap-2">
-        {[
-          { emoji: "🔥", value: myStats?.streak ?? 0,          label: "يوم",     color: "#f97316" },
-          { emoji: "⭐", value: myStats?.starsEarned ?? 0,     label: "نجمة",    color: "#fbbf24" },
-          { emoji: "🏆", value: myStats?.passingQuizzes ?? 0,  label: "ناجح",    color: "#22c55e" },
-          { emoji: "📝", value: myStats?.totalQuizzes ?? 0,    label: "اختبار",  color: "#a855f7" },
-        ].map((stat, i) => (
-          <motion.div key={i}
-            initial={{ scale: 0.75, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
-            transition={{ delay: i * 0.07 + 0.15, type: "spring", bounce: 0.45 }}
-            className="rounded-2xl p-3 text-center"
-            style={{ background: `${stat.color}12`, border: `1px solid ${stat.color}25` }}
-          >
-            <div className="text-xl mb-0.5">{stat.emoji}</div>
-            <div className="text-lg font-black text-white leading-none">{stat.value}</div>
-            <div className="text-[9px] mt-0.5 font-black" style={{ color: `${stat.color}90` }}>{stat.label}</div>
-          </motion.div>
-        ))}
-      </div>
-
-      {/* ── Detailed Stats ── */}
-      <div className="rounded-2xl p-4 space-y-3" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)" }}>
-        <p className="text-white/40 text-xs font-black tracking-wider">إحصائيات تفصيلية</p>
-        <div className="grid grid-cols-2 gap-2">
-          {[
-            { label: "إجابات صحيحة",   value: myStats?.totalCorrect ?? 0,    color: "#10b981", emoji: "✅" },
-            { label: "إجابات خاطئة",   value: myStats?.totalWrong ?? 0,      color: "#ef4444", emoji: "❌" },
-            { label: "أسئلة محفوظة",   value: myStats?.savedQuestions ?? 0,  color: "#8b5cf6", emoji: "🔖" },
-            { label: "سلايدات محفوظة", value: myStats?.savedSlides ?? 0,     color: "#06b6d4", emoji: "🖼️" },
-          ].map((s, i) => (
-            <div key={i} className="flex items-center gap-3 rounded-xl px-3 py-2.5" style={{ background: `${s.color}0d`, border: `1px solid ${s.color}20` }}>
-              <span className="text-lg">{s.emoji}</span>
-              <div>
-                <div className="text-white font-black text-base leading-none">{s.value}</div>
-                <div className="text-[10px] mt-0.5 font-bold" style={{ color: `${s.color}90` }}>{s.label}</div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* ── Achievements ── */}
-      <div className="rounded-3xl overflow-hidden" style={{ border: "1px solid rgba(255,255,255,0.07)", background: "rgba(255,255,255,0.02)" }}>
-        <div className="p-4 border-b border-white/5 flex items-center gap-2">
-          <Star className="w-4 h-4 text-amber-400" />
-          <span className="text-sm font-black text-white">الإنجازات</span>
-          <span className="mr-auto text-[10px] text-white/25 font-bold">
-            {[false, (myStats?.totalQuizzes ?? 0) >= 5, (myStats?.streak ?? 0) >= 3, (myStats?.passingQuizzes ?? 0) >= 10, (myStats?.starsEarned ?? 0) >= 20, (myStats?.totalXP ?? 0) >= 500].filter(v => !v).length === 0 ? "كل الإنجازات ✓" : ""}
-          </span>
-        </div>
-        <div className="p-3 grid grid-cols-3 gap-2">
-          {[
-            { emoji: "🚀", label: "البداية",      locked: false,                                    tip: "انضممت للمنصة",         xp: "0 XP"   },
-            { emoji: "📚", label: "قارئ نشيط",   locked: (myStats?.totalQuizzes   ?? 0) < 5,       tip: `${myStats?.totalQuizzes ?? 0}/5 اختبارات`,  xp: "50 XP"  },
-            { emoji: "⚡", label: "مواظب",        locked: (myStats?.streak         ?? 0) < 3,       tip: `${myStats?.streak ?? 0}/3 أيام`,           xp: "30 XP"  },
-            { emoji: "💎", label: "متفوق",        locked: (myStats?.passingQuizzes ?? 0) < 10,      tip: `${myStats?.passingQuizzes ?? 0}/10 ناجح`,   xp: "100 XP" },
-            { emoji: "⭐", label: "جامع النجوم",  locked: (myStats?.starsEarned    ?? 0) < 20,      tip: `${myStats?.starsEarned ?? 0}/20 نجمة`,      xp: "75 XP"  },
-            { emoji: "🦁", label: "الأسد",        locked: (myStats?.totalXP        ?? 0) < 500,     tip: `${myStats?.totalXP ?? 0}/500 XP`,           xp: "200 XP" },
-          ].map((ach, i) => (
-            <div key={i}
-              className={cn("flex flex-col items-center gap-1 p-3 rounded-2xl text-center transition-all relative", ach.locked ? "opacity-30" : "")}
-              style={!ach.locked ? { background: "rgba(251,191,36,0.1)", border: "1px solid rgba(251,191,36,0.3)", boxShadow: "0 0 10px rgba(251,191,36,0.15)" } : { background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}
-              title={ach.tip}
-            >
-              <div className={cn("text-2xl", ach.locked ? "grayscale" : "")}>{ach.emoji}</div>
-              <span className="text-[9px] text-white/60 font-black leading-tight text-center">{ach.label}</span>
-              {!ach.locked
-                ? <span className="text-[8px] text-amber-400 font-black">✓ مكتسب</span>
-                : <span className="text-[8px] text-white/20 font-bold">{ach.xp}</span>
-              }
-            </div>
-          ))}
         </div>
       </div>
 
