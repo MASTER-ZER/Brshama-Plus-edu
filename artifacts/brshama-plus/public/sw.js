@@ -1,4 +1,4 @@
-const CACHE_NAME = "brshama-plus-v3";
+const CACHE_NAME = "brshama-plus-v5";
 
 const STATIC_ASSETS = [
   "/",
@@ -44,16 +44,30 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  if (request.destination === "document" || url.pathname === "/" || url.pathname === "/home") {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response.ok) {
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+          }
+          return response;
+        })
+        .catch(() => caches.match(request) || caches.match("/") || new Response("Offline"))
+    );
+    return;
+  }
+
   event.respondWith(
-    caches.match(request).then((cached) => {
-      if (cached) return cached;
-      return fetch(request).then((response) => {
+    fetch(request)
+      .then((response) => {
         if (response.ok && request.method === "GET") {
           const clone = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
         }
         return response;
-      }).catch(() => caches.match("/") || new Response("Offline"));
-    })
+      })
+      .catch(() => caches.match(request) || new Response("Offline"))
   );
 });
