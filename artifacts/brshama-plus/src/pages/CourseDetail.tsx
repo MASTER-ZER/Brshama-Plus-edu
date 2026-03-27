@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRoute, Link, useLocation } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -44,6 +44,15 @@ export default function CourseDetail() {
     } catch { /* ignore */ }
     finally { setEnrolling(false); }
   };
+
+  // Auto-enroll free courses when page loads — student enters directly without any extra step
+  useEffect(() => {
+    if (!course) return;
+    if (course.isSubscribed) return;
+    if (Number(course.price) !== 0) return;
+    handleFreeEnroll();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [course?.id, course?.isSubscribed, course?.price]);
 
   if (isLoading) {
     return (

@@ -176,7 +176,7 @@ function HomeTab({ user, courses, coursesLoading, headers }: {
       {/* ── Quick Access Cards ── */}
       <div className="grid grid-cols-3 gap-2.5">
         {[
-          { icon: "🔖", label: "محفوظاتي", sub: `${myStats?.savedQuestions ?? 0} سؤال`, color: "#10b981", border: "rgba(16,185,129,0.25)", bg: "rgba(16,185,129,0.08)", onClick: () => navigate("/home") },
+          { icon: "🔖", label: "محفوظاتي", sub: `${myStats?.savedQuestions ?? 0} سؤال`, color: "#10b981", border: "rgba(16,185,129,0.25)", bg: "rgba(16,185,129,0.08)", onClick: () => navigate((myStats?.savedQuestions ?? 0) > 0 ? "/quiz/saved" : "/home") },
           { icon: "🎯", label: "اختبر نفسك", sub: "على المحفوظات", color: "#8b5cf6", border: "rgba(139,92,246,0.25)", bg: "rgba(139,92,246,0.08)", onClick: () => navigate("/quiz/saved") },
           { icon: "📋", label: "رحلاتي", sub: "اشتراكاتي", color: "#f59e0b", border: "rgba(245,158,11,0.25)", bg: "rgba(245,158,11,0.08)", onClick: () => navigate("/my-orders") },
         ].map((card) => (
@@ -190,11 +190,52 @@ function HomeTab({ user, courses, coursesLoading, headers }: {
         ))}
       </div>
 
-      {/* ── Courses Section ── */}
+      {/* ── My Active Courses ── only shown if enrolled in any */}
+      {(() => {
+        const enrolled = courses?.filter((c: any) => c.isSubscribed) ?? [];
+        if (!enrolled.length) return null;
+        return (
+          <div>
+            <div className="flex items-center gap-2 mb-3">
+              <PlayCircle className="w-4 h-4 text-green-400" />
+              <h3 className="text-sm font-black text-white">مادتي النشطة</h3>
+              <span className="text-white/30 text-xs mr-auto">{enrolled.length} مادة</span>
+            </div>
+            <div className="flex gap-3 overflow-x-auto pb-1 scrollbar-hide">
+              {enrolled.map((course: any, idx: number) => {
+                const theme = POWER_THEMES[idx % POWER_THEMES.length];
+                const Icon = theme.icon;
+                return (
+                  <Link key={course.id} href={`/courses/${course.id}`}>
+                    <div
+                      className="shrink-0 w-36 rounded-2xl p-3 flex flex-col gap-2 cursor-pointer active:scale-[0.97] transition-transform"
+                      style={{
+                        background: `linear-gradient(135deg,${theme.particle}18,${theme.particle}08)`,
+                        border: `1px solid ${theme.border}`,
+                      }}
+                    >
+                      <div className={`w-9 h-9 rounded-xl flex items-center justify-center bg-gradient-to-br ${theme.gradient} shrink-0`}>
+                        <Icon className="w-5 h-5 text-white" />
+                      </div>
+                      <p className="text-white font-black text-xs leading-tight line-clamp-2">{course.name}</p>
+                      <div className="flex items-center gap-1 mt-auto">
+                        <CheckCircle className="w-3 h-3 text-green-400 shrink-0" />
+                        <span className="text-green-400 text-[10px] font-black">مشترك</span>
+                      </div>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* ── All Courses Section ── */}
       <div>
         <div className="flex items-center gap-2 mb-4">
           <Sparkles className="w-4 h-4 text-amber-400" />
-          <h3 className="text-base font-black text-white">مواد الصف</h3>
+          <h3 className="text-base font-black text-white">كل المواد</h3>
           <span className="text-white/30 text-xs mr-auto">{courses?.length ?? 0} مادة</span>
         </div>
 
@@ -1168,25 +1209,6 @@ function ProfileTab({ user, headers, setUser }: { user: any; headers: any; setUs
           ))}
         </div>
       </div>
-
-      {/* ── Quiz Saved Button ── */}
-      {(myStats?.savedQuestions ?? 0) > 0 && (
-        <button
-          onClick={() => navigate("/quiz/saved")}
-          className="w-full flex items-center gap-4 rounded-2xl p-4 text-right transition-all active:scale-[0.98]"
-          style={{ background: "linear-gradient(135deg,rgba(124,58,237,0.15),rgba(168,85,247,0.1))", border: "1px solid rgba(139,92,246,0.3)", boxShadow: "0 4px 20px rgba(124,58,237,0.2)" }}
-        >
-          <div className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0 text-2xl"
-            style={{ background: "linear-gradient(135deg,#7c3aed,#a855f7)", boxShadow: "0 4px 14px rgba(124,58,237,0.4)" }}>
-            🎯
-          </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-white font-black text-sm">اختبر نفسك على المحفوظات</p>
-            <p className="text-violet-300/70 text-xs mt-0.5">{myStats?.savedQuestions} سؤال جاهز للمراجعة</p>
-          </div>
-          <ChevronLeft className="w-5 h-5 text-violet-400 shrink-0" />
-        </button>
-      )}
 
       {/* ── Achievements ── */}
       <div className="rounded-3xl overflow-hidden" style={{ border: "1px solid rgba(255,255,255,0.07)", background: "rgba(255,255,255,0.02)" }}>
