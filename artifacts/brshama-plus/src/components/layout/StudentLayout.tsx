@@ -183,7 +183,7 @@ export function StudentLayout({ children, hideNav = false }: { children: ReactNo
   const notifsRef = useRef<HTMLDivElement>(null);
 
   const { data: user, isLoading, isError } = useGetCurrentUser({
-    query: { enabled: !!token, retry: false },
+    query: { enabled: !!token, retry: false, queryKey: ["currentUser"] },
     ...headers,
   });
 

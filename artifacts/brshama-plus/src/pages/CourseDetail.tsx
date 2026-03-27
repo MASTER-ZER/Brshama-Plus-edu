@@ -26,7 +26,7 @@ export default function CourseDetail() {
   const [expandedUnit, setExpandedUnit] = useState<number | null>(0);
   const [enrolling, setEnrolling] = useState(false);
 
-  const { data: course, isLoading, refetch } = useGetCourse(courseId, { ...headers, query: { enabled: !!courseId } });
+  const { data: course, isLoading, refetch } = useGetCourse(courseId, { ...headers, query: { enabled: !!courseId, queryKey: ["course", courseId] } });
 
   const handleFreeEnroll = async () => {
     setEnrolling(true);

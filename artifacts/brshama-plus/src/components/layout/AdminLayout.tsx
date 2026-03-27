@@ -19,7 +19,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
   const headers = useAuthHeaders();
 
   const { data: user, isLoading, isError } = useGetCurrentUser({
-    query: { enabled: !!token, retry: false },
+    query: { enabled: !!token, retry: false, queryKey: ["adminCurrentUser"] },
     ...headers
   });
 

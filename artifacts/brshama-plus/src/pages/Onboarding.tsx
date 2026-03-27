@@ -207,7 +207,7 @@ export default function Onboarding() {
     try {
       const birthYear = data.birthDate ? new Date(data.birthDate).getFullYear() : currentYear;
       const age = currentYear - birthYear;
-      await completeMutation.mutateAsync({ data: { ...data, semester: "" as any, age, educationType: data.educationType || "" } });
+      await completeMutation.mutateAsync({ data: { ...data, semester: "" as any, age } as any });
       setLocation("/home");
     } catch {
       alert("حدث خطأ في تحديث البيانات");

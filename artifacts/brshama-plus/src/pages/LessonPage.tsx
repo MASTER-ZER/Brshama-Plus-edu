@@ -292,7 +292,7 @@ export default function LessonPage() {
   const { user } = useAuth();
   const headers = useAuthHeaders();
 
-  const { data: lesson, isLoading } = useGetLesson(lessonId, { ...headers, query: { enabled: !!lessonId } });
+  const { data: lesson, isLoading } = useGetLesson(lessonId, { ...headers, query: { enabled: !!lessonId, queryKey: ["lesson", lessonId] } });
 
   const [activeTab, setActiveTab] = useState<"video" | "slides" | "quiz">("video");
   const [currentSlide, setCurrentSlide] = useState(0);
@@ -324,6 +324,9 @@ export default function LessonPage() {
   const [savingSlide, setSavingSlide] = useState(false);
   // shuffleInfo: maps questionId → perm array where perm[displayIdx] = originalIdx
   const [shuffleInfo, setShuffleInfo] = useState<Record<number, number[]>>({});
+
+  // examMode: lessons are never in exam mode (competitions use a separate page)
+  const examMode = false;
 
   const BASE = import.meta.env.BASE_URL?.replace(/\/$/, "");
 
